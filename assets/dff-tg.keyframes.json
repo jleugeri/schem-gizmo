@@ -1,0 +1,1110 @@
+{
+  "base": {
+    "probe-switch_tg1-arm.stroke": [
+      0.851,
+      0.467,
+      0.024,
+      1.0
+    ],
+    "probe-switch_tg1-arm.transform": {
+      "px": 0.0,
+      "py": 13.199999809265137,
+      "rot": -32.0,
+      "sx": 1.0,
+      "sy": 1.0,
+      "tx": 0.0,
+      "ty": 0.0
+    },
+    "probe-switch_tg1-bot-dot.fill": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "probe-switch_tg1-bot-dot.stroke": [
+      0.851,
+      0.467,
+      0.024,
+      1.0
+    ],
+    "probe-switch_tg1-top-dot.fill": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "probe-switch_tg1-top-dot.stroke": [
+      0.851,
+      0.467,
+      0.024,
+      1.0
+    ],
+    "probe-switch_tg2-arm.stroke": [
+      0.851,
+      0.467,
+      0.024,
+      1.0
+    ],
+    "probe-switch_tg2-arm.transform": {
+      "px": 0.0,
+      "py": 13.199999809265137,
+      "rot": -32.0,
+      "sx": 1.0,
+      "sy": 1.0,
+      "tx": 0.0,
+      "ty": 0.0
+    },
+    "probe-switch_tg2-bot-dot.fill": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "probe-switch_tg2-bot-dot.stroke": [
+      0.851,
+      0.467,
+      0.024,
+      1.0
+    ],
+    "probe-switch_tg2-top-dot.fill": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "probe-switch_tg2-top-dot.stroke": [
+      0.851,
+      0.467,
+      0.024,
+      1.0
+    ],
+    "probe-switch_tg3-arm.stroke": [
+      0.851,
+      0.467,
+      0.024,
+      1.0
+    ],
+    "probe-switch_tg3-arm.transform": {
+      "px": 0.0,
+      "py": 13.199999809265137,
+      "rot": -32.0,
+      "sx": 1.0,
+      "sy": 1.0,
+      "tx": 0.0,
+      "ty": 0.0
+    },
+    "probe-switch_tg3-bot-dot.fill": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "probe-switch_tg3-bot-dot.stroke": [
+      0.851,
+      0.467,
+      0.024,
+      1.0
+    ],
+    "probe-switch_tg3-top-dot.fill": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "probe-switch_tg3-top-dot.stroke": [
+      0.851,
+      0.467,
+      0.024,
+      1.0
+    ],
+    "probe-switch_tg4-arm.stroke": [
+      0.851,
+      0.467,
+      0.024,
+      1.0
+    ],
+    "probe-switch_tg4-arm.transform": {
+      "px": 0.0,
+      "py": 13.199999809265137,
+      "rot": -32.0,
+      "sx": 1.0,
+      "sy": 1.0,
+      "tx": 0.0,
+      "ty": 0.0
+    },
+    "probe-switch_tg4-bot-dot.fill": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "probe-switch_tg4-bot-dot.stroke": [
+      0.851,
+      0.467,
+      0.024,
+      1.0
+    ],
+    "probe-switch_tg4-top-dot.fill": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "probe-switch_tg4-top-dot.stroke": [
+      0.851,
+      0.467,
+      0.024,
+      1.0
+    ],
+    "probe-v_D-glow.opacity": 0.48,
+    "probe-v_D-glow.stroke": [
+      0.145,
+      0.388,
+      0.922,
+      1.0
+    ],
+    "probe-v_D-tint.stroke": [
+      0.145,
+      0.388,
+      0.922,
+      1.0
+    ],
+    "probe-v_D-val.text": 0.0,
+    "probe-v_Q-glow.opacity": 0.48,
+    "probe-v_Q-glow.stroke": [
+      0.145,
+      0.388,
+      0.922,
+      1.0
+    ],
+    "probe-v_Q-tint.stroke": [
+      0.145,
+      0.388,
+      0.922,
+      1.0
+    ],
+    "probe-v_Q-val.text": 0.0,
+    "probe-v_clk-glow.opacity": 0.48,
+    "probe-v_clk-glow.stroke": [
+      0.145,
+      0.388,
+      0.922,
+      1.0
+    ],
+    "probe-v_clk-tint.stroke": [
+      0.145,
+      0.388,
+      0.922,
+      1.0
+    ],
+    "probe-v_clk-val.text": 0.0,
+    "probe-v_m-glow.opacity": 0.48,
+    "probe-v_m-glow.stroke": [
+      0.145,
+      0.388,
+      0.922,
+      1.0
+    ],
+    "probe-v_m-tint.stroke": [
+      0.145,
+      0.388,
+      0.922,
+      1.0
+    ],
+    "probe-v_m-val.text": 0.0,
+    "probe-v_s-glow.opacity": 0.48,
+    "probe-v_s-glow.stroke": [
+      0.145,
+      0.388,
+      0.922,
+      1.0
+    ],
+    "probe-v_s-tint.stroke": [
+      0.145,
+      0.388,
+      0.922,
+      1.0
+    ],
+    "probe-v_s-val.text": 0.0
+  },
+  "keys": {
+    "state(TG1:switch)": [
+      {
+        "coord": 0.0,
+        "name": "open",
+        "values": {
+          "probe-switch_tg1-arm.stroke": [
+            0.851,
+            0.467,
+            0.024,
+            1.0
+          ],
+          "probe-switch_tg1-arm.transform": {
+            "px": 0.0,
+            "py": 13.199999809265137,
+            "rot": -32.0,
+            "sx": 1.0,
+            "sy": 1.0,
+            "tx": 0.0,
+            "ty": 0.0
+          },
+          "probe-switch_tg1-bot-dot.fill": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "probe-switch_tg1-bot-dot.stroke": [
+            0.851,
+            0.467,
+            0.024,
+            1.0
+          ],
+          "probe-switch_tg1-top-dot.fill": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "probe-switch_tg1-top-dot.stroke": [
+            0.851,
+            0.467,
+            0.024,
+            1.0
+          ]
+        }
+      },
+      {
+        "coord": 1.0,
+        "name": "closed",
+        "values": {
+          "probe-switch_tg1-arm.stroke": [
+            0.086,
+            0.639,
+            0.29,
+            1.0
+          ],
+          "probe-switch_tg1-arm.transform": {
+            "px": 0.0,
+            "py": 13.199999809265137,
+            "rot": 0.0,
+            "sx": 1.0,
+            "sy": 1.0,
+            "tx": 0.0,
+            "ty": 0.0
+          },
+          "probe-switch_tg1-bot-dot.fill": [
+            0.086,
+            0.639,
+            0.29,
+            1.0
+          ],
+          "probe-switch_tg1-bot-dot.stroke": [
+            0.086,
+            0.639,
+            0.29,
+            1.0
+          ],
+          "probe-switch_tg1-top-dot.fill": [
+            0.086,
+            0.639,
+            0.29,
+            1.0
+          ],
+          "probe-switch_tg1-top-dot.stroke": [
+            0.086,
+            0.639,
+            0.29,
+            1.0
+          ]
+        }
+      }
+    ],
+    "state(TG2:switch)": [
+      {
+        "coord": 0.0,
+        "name": "open",
+        "values": {
+          "probe-switch_tg2-arm.stroke": [
+            0.851,
+            0.467,
+            0.024,
+            1.0
+          ],
+          "probe-switch_tg2-arm.transform": {
+            "px": 0.0,
+            "py": 13.199999809265137,
+            "rot": -32.0,
+            "sx": 1.0,
+            "sy": 1.0,
+            "tx": 0.0,
+            "ty": 0.0
+          },
+          "probe-switch_tg2-bot-dot.fill": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "probe-switch_tg2-bot-dot.stroke": [
+            0.851,
+            0.467,
+            0.024,
+            1.0
+          ],
+          "probe-switch_tg2-top-dot.fill": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "probe-switch_tg2-top-dot.stroke": [
+            0.851,
+            0.467,
+            0.024,
+            1.0
+          ]
+        }
+      },
+      {
+        "coord": 1.0,
+        "name": "closed",
+        "values": {
+          "probe-switch_tg2-arm.stroke": [
+            0.086,
+            0.639,
+            0.29,
+            1.0
+          ],
+          "probe-switch_tg2-arm.transform": {
+            "px": 0.0,
+            "py": 13.199999809265137,
+            "rot": 0.0,
+            "sx": 1.0,
+            "sy": 1.0,
+            "tx": 0.0,
+            "ty": 0.0
+          },
+          "probe-switch_tg2-bot-dot.fill": [
+            0.086,
+            0.639,
+            0.29,
+            1.0
+          ],
+          "probe-switch_tg2-bot-dot.stroke": [
+            0.086,
+            0.639,
+            0.29,
+            1.0
+          ],
+          "probe-switch_tg2-top-dot.fill": [
+            0.086,
+            0.639,
+            0.29,
+            1.0
+          ],
+          "probe-switch_tg2-top-dot.stroke": [
+            0.086,
+            0.639,
+            0.29,
+            1.0
+          ]
+        }
+      }
+    ],
+    "state(TG3:switch)": [
+      {
+        "coord": 0.0,
+        "name": "open",
+        "values": {
+          "probe-switch_tg3-arm.stroke": [
+            0.851,
+            0.467,
+            0.024,
+            1.0
+          ],
+          "probe-switch_tg3-arm.transform": {
+            "px": 0.0,
+            "py": 13.199999809265137,
+            "rot": -32.0,
+            "sx": 1.0,
+            "sy": 1.0,
+            "tx": 0.0,
+            "ty": 0.0
+          },
+          "probe-switch_tg3-bot-dot.fill": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "probe-switch_tg3-bot-dot.stroke": [
+            0.851,
+            0.467,
+            0.024,
+            1.0
+          ],
+          "probe-switch_tg3-top-dot.fill": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "probe-switch_tg3-top-dot.stroke": [
+            0.851,
+            0.467,
+            0.024,
+            1.0
+          ]
+        }
+      },
+      {
+        "coord": 1.0,
+        "name": "closed",
+        "values": {
+          "probe-switch_tg3-arm.stroke": [
+            0.086,
+            0.639,
+            0.29,
+            1.0
+          ],
+          "probe-switch_tg3-arm.transform": {
+            "px": 0.0,
+            "py": 13.199999809265137,
+            "rot": 0.0,
+            "sx": 1.0,
+            "sy": 1.0,
+            "tx": 0.0,
+            "ty": 0.0
+          },
+          "probe-switch_tg3-bot-dot.fill": [
+            0.086,
+            0.639,
+            0.29,
+            1.0
+          ],
+          "probe-switch_tg3-bot-dot.stroke": [
+            0.086,
+            0.639,
+            0.29,
+            1.0
+          ],
+          "probe-switch_tg3-top-dot.fill": [
+            0.086,
+            0.639,
+            0.29,
+            1.0
+          ],
+          "probe-switch_tg3-top-dot.stroke": [
+            0.086,
+            0.639,
+            0.29,
+            1.0
+          ]
+        }
+      }
+    ],
+    "state(TG4:switch)": [
+      {
+        "coord": 0.0,
+        "name": "open",
+        "values": {
+          "probe-switch_tg4-arm.stroke": [
+            0.851,
+            0.467,
+            0.024,
+            1.0
+          ],
+          "probe-switch_tg4-arm.transform": {
+            "px": 0.0,
+            "py": 13.199999809265137,
+            "rot": -32.0,
+            "sx": 1.0,
+            "sy": 1.0,
+            "tx": 0.0,
+            "ty": 0.0
+          },
+          "probe-switch_tg4-bot-dot.fill": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "probe-switch_tg4-bot-dot.stroke": [
+            0.851,
+            0.467,
+            0.024,
+            1.0
+          ],
+          "probe-switch_tg4-top-dot.fill": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "probe-switch_tg4-top-dot.stroke": [
+            0.851,
+            0.467,
+            0.024,
+            1.0
+          ]
+        }
+      },
+      {
+        "coord": 1.0,
+        "name": "closed",
+        "values": {
+          "probe-switch_tg4-arm.stroke": [
+            0.086,
+            0.639,
+            0.29,
+            1.0
+          ],
+          "probe-switch_tg4-arm.transform": {
+            "px": 0.0,
+            "py": 13.199999809265137,
+            "rot": 0.0,
+            "sx": 1.0,
+            "sy": 1.0,
+            "tx": 0.0,
+            "ty": 0.0
+          },
+          "probe-switch_tg4-bot-dot.fill": [
+            0.086,
+            0.639,
+            0.29,
+            1.0
+          ],
+          "probe-switch_tg4-bot-dot.stroke": [
+            0.086,
+            0.639,
+            0.29,
+            1.0
+          ],
+          "probe-switch_tg4-top-dot.fill": [
+            0.086,
+            0.639,
+            0.29,
+            1.0
+          ],
+          "probe-switch_tg4-top-dot.stroke": [
+            0.086,
+            0.639,
+            0.29,
+            1.0
+          ]
+        }
+      }
+    ],
+    "v(D)": [
+      {
+        "coord": -0.25,
+        "name": "under",
+        "values": {
+          "probe-v_D-glow.opacity": 0.85,
+          "probe-v_D-glow.stroke": [
+            0.263,
+            0.22,
+            0.792,
+            1.0
+          ],
+          "probe-v_D-tint.stroke": [
+            0.263,
+            0.22,
+            0.792,
+            1.0
+          ],
+          "probe-v_D-val.text": -0.25
+        }
+      },
+      {
+        "coord": 0.0,
+        "name": "low",
+        "values": {
+          "probe-v_D-glow.opacity": 0.48,
+          "probe-v_D-glow.stroke": [
+            0.145,
+            0.388,
+            0.922,
+            1.0
+          ],
+          "probe-v_D-tint.stroke": [
+            0.145,
+            0.388,
+            0.922,
+            1.0
+          ],
+          "probe-v_D-val.text": 0.0
+        }
+      },
+      {
+        "coord": 0.5,
+        "name": "mid",
+        "values": {
+          "probe-v_D-glow.opacity": 0.18,
+          "probe-v_D-glow.stroke": [
+            0.392,
+            0.455,
+            0.545,
+            1.0
+          ],
+          "probe-v_D-tint.stroke": [
+            0.392,
+            0.455,
+            0.545,
+            1.0
+          ],
+          "probe-v_D-val.text": 0.5
+        }
+      },
+      {
+        "coord": 1.0,
+        "name": "high",
+        "values": {
+          "probe-v_D-glow.opacity": 0.52,
+          "probe-v_D-glow.stroke": [
+            0.918,
+            0.345,
+            0.047,
+            1.0
+          ],
+          "probe-v_D-tint.stroke": [
+            0.918,
+            0.345,
+            0.047,
+            1.0
+          ],
+          "probe-v_D-val.text": 1.0
+        }
+      },
+      {
+        "coord": 1.25,
+        "name": "over",
+        "values": {
+          "probe-v_D-glow.opacity": 0.88,
+          "probe-v_D-glow.stroke": [
+            0.859,
+            0.153,
+            0.467,
+            1.0
+          ],
+          "probe-v_D-tint.stroke": [
+            0.859,
+            0.153,
+            0.467,
+            1.0
+          ],
+          "probe-v_D-val.text": 1.25
+        }
+      }
+    ],
+    "v(Q)": [
+      {
+        "coord": -0.25,
+        "name": "under",
+        "values": {
+          "probe-v_Q-glow.opacity": 0.85,
+          "probe-v_Q-glow.stroke": [
+            0.263,
+            0.22,
+            0.792,
+            1.0
+          ],
+          "probe-v_Q-tint.stroke": [
+            0.263,
+            0.22,
+            0.792,
+            1.0
+          ],
+          "probe-v_Q-val.text": -0.25
+        }
+      },
+      {
+        "coord": 0.0,
+        "name": "low",
+        "values": {
+          "probe-v_Q-glow.opacity": 0.48,
+          "probe-v_Q-glow.stroke": [
+            0.145,
+            0.388,
+            0.922,
+            1.0
+          ],
+          "probe-v_Q-tint.stroke": [
+            0.145,
+            0.388,
+            0.922,
+            1.0
+          ],
+          "probe-v_Q-val.text": 0.0
+        }
+      },
+      {
+        "coord": 0.5,
+        "name": "mid",
+        "values": {
+          "probe-v_Q-glow.opacity": 0.18,
+          "probe-v_Q-glow.stroke": [
+            0.392,
+            0.455,
+            0.545,
+            1.0
+          ],
+          "probe-v_Q-tint.stroke": [
+            0.392,
+            0.455,
+            0.545,
+            1.0
+          ],
+          "probe-v_Q-val.text": 0.5
+        }
+      },
+      {
+        "coord": 1.0,
+        "name": "high",
+        "values": {
+          "probe-v_Q-glow.opacity": 0.52,
+          "probe-v_Q-glow.stroke": [
+            0.918,
+            0.345,
+            0.047,
+            1.0
+          ],
+          "probe-v_Q-tint.stroke": [
+            0.918,
+            0.345,
+            0.047,
+            1.0
+          ],
+          "probe-v_Q-val.text": 1.0
+        }
+      },
+      {
+        "coord": 1.25,
+        "name": "over",
+        "values": {
+          "probe-v_Q-glow.opacity": 0.88,
+          "probe-v_Q-glow.stroke": [
+            0.859,
+            0.153,
+            0.467,
+            1.0
+          ],
+          "probe-v_Q-tint.stroke": [
+            0.859,
+            0.153,
+            0.467,
+            1.0
+          ],
+          "probe-v_Q-val.text": 1.25
+        }
+      }
+    ],
+    "v(clk)": [
+      {
+        "coord": -0.25,
+        "name": "under",
+        "values": {
+          "probe-v_clk-glow.opacity": 0.85,
+          "probe-v_clk-glow.stroke": [
+            0.263,
+            0.22,
+            0.792,
+            1.0
+          ],
+          "probe-v_clk-tint.stroke": [
+            0.263,
+            0.22,
+            0.792,
+            1.0
+          ],
+          "probe-v_clk-val.text": -0.25
+        }
+      },
+      {
+        "coord": 0.0,
+        "name": "low",
+        "values": {
+          "probe-v_clk-glow.opacity": 0.48,
+          "probe-v_clk-glow.stroke": [
+            0.145,
+            0.388,
+            0.922,
+            1.0
+          ],
+          "probe-v_clk-tint.stroke": [
+            0.145,
+            0.388,
+            0.922,
+            1.0
+          ],
+          "probe-v_clk-val.text": 0.0
+        }
+      },
+      {
+        "coord": 0.5,
+        "name": "mid",
+        "values": {
+          "probe-v_clk-glow.opacity": 0.18,
+          "probe-v_clk-glow.stroke": [
+            0.392,
+            0.455,
+            0.545,
+            1.0
+          ],
+          "probe-v_clk-tint.stroke": [
+            0.392,
+            0.455,
+            0.545,
+            1.0
+          ],
+          "probe-v_clk-val.text": 0.5
+        }
+      },
+      {
+        "coord": 1.0,
+        "name": "high",
+        "values": {
+          "probe-v_clk-glow.opacity": 0.52,
+          "probe-v_clk-glow.stroke": [
+            0.918,
+            0.345,
+            0.047,
+            1.0
+          ],
+          "probe-v_clk-tint.stroke": [
+            0.918,
+            0.345,
+            0.047,
+            1.0
+          ],
+          "probe-v_clk-val.text": 1.0
+        }
+      },
+      {
+        "coord": 1.25,
+        "name": "over",
+        "values": {
+          "probe-v_clk-glow.opacity": 0.88,
+          "probe-v_clk-glow.stroke": [
+            0.859,
+            0.153,
+            0.467,
+            1.0
+          ],
+          "probe-v_clk-tint.stroke": [
+            0.859,
+            0.153,
+            0.467,
+            1.0
+          ],
+          "probe-v_clk-val.text": 1.25
+        }
+      }
+    ],
+    "v(m)": [
+      {
+        "coord": -0.25,
+        "name": "under",
+        "values": {
+          "probe-v_m-glow.opacity": 0.85,
+          "probe-v_m-glow.stroke": [
+            0.263,
+            0.22,
+            0.792,
+            1.0
+          ],
+          "probe-v_m-tint.stroke": [
+            0.263,
+            0.22,
+            0.792,
+            1.0
+          ],
+          "probe-v_m-val.text": -0.25
+        }
+      },
+      {
+        "coord": 0.0,
+        "name": "low",
+        "values": {
+          "probe-v_m-glow.opacity": 0.48,
+          "probe-v_m-glow.stroke": [
+            0.145,
+            0.388,
+            0.922,
+            1.0
+          ],
+          "probe-v_m-tint.stroke": [
+            0.145,
+            0.388,
+            0.922,
+            1.0
+          ],
+          "probe-v_m-val.text": 0.0
+        }
+      },
+      {
+        "coord": 0.5,
+        "name": "mid",
+        "values": {
+          "probe-v_m-glow.opacity": 0.18,
+          "probe-v_m-glow.stroke": [
+            0.392,
+            0.455,
+            0.545,
+            1.0
+          ],
+          "probe-v_m-tint.stroke": [
+            0.392,
+            0.455,
+            0.545,
+            1.0
+          ],
+          "probe-v_m-val.text": 0.5
+        }
+      },
+      {
+        "coord": 1.0,
+        "name": "high",
+        "values": {
+          "probe-v_m-glow.opacity": 0.52,
+          "probe-v_m-glow.stroke": [
+            0.918,
+            0.345,
+            0.047,
+            1.0
+          ],
+          "probe-v_m-tint.stroke": [
+            0.918,
+            0.345,
+            0.047,
+            1.0
+          ],
+          "probe-v_m-val.text": 1.0
+        }
+      },
+      {
+        "coord": 1.25,
+        "name": "over",
+        "values": {
+          "probe-v_m-glow.opacity": 0.88,
+          "probe-v_m-glow.stroke": [
+            0.859,
+            0.153,
+            0.467,
+            1.0
+          ],
+          "probe-v_m-tint.stroke": [
+            0.859,
+            0.153,
+            0.467,
+            1.0
+          ],
+          "probe-v_m-val.text": 1.25
+        }
+      }
+    ],
+    "v(s)": [
+      {
+        "coord": -0.25,
+        "name": "under",
+        "values": {
+          "probe-v_s-glow.opacity": 0.85,
+          "probe-v_s-glow.stroke": [
+            0.263,
+            0.22,
+            0.792,
+            1.0
+          ],
+          "probe-v_s-tint.stroke": [
+            0.263,
+            0.22,
+            0.792,
+            1.0
+          ],
+          "probe-v_s-val.text": -0.25
+        }
+      },
+      {
+        "coord": 0.0,
+        "name": "low",
+        "values": {
+          "probe-v_s-glow.opacity": 0.48,
+          "probe-v_s-glow.stroke": [
+            0.145,
+            0.388,
+            0.922,
+            1.0
+          ],
+          "probe-v_s-tint.stroke": [
+            0.145,
+            0.388,
+            0.922,
+            1.0
+          ],
+          "probe-v_s-val.text": 0.0
+        }
+      },
+      {
+        "coord": 0.5,
+        "name": "mid",
+        "values": {
+          "probe-v_s-glow.opacity": 0.18,
+          "probe-v_s-glow.stroke": [
+            0.392,
+            0.455,
+            0.545,
+            1.0
+          ],
+          "probe-v_s-tint.stroke": [
+            0.392,
+            0.455,
+            0.545,
+            1.0
+          ],
+          "probe-v_s-val.text": 0.5
+        }
+      },
+      {
+        "coord": 1.0,
+        "name": "high",
+        "values": {
+          "probe-v_s-glow.opacity": 0.52,
+          "probe-v_s-glow.stroke": [
+            0.918,
+            0.345,
+            0.047,
+            1.0
+          ],
+          "probe-v_s-tint.stroke": [
+            0.918,
+            0.345,
+            0.047,
+            1.0
+          ],
+          "probe-v_s-val.text": 1.0
+        }
+      },
+      {
+        "coord": 1.25,
+        "name": "over",
+        "values": {
+          "probe-v_s-glow.opacity": 0.88,
+          "probe-v_s-glow.stroke": [
+            0.859,
+            0.153,
+            0.467,
+            1.0
+          ],
+          "probe-v_s-tint.stroke": [
+            0.859,
+            0.153,
+            0.467,
+            1.0
+          ],
+          "probe-v_s-val.text": 1.25
+        }
+      }
+    ]
+  }
+}

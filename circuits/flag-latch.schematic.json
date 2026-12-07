@@ -1,0 +1,484 @@
+{
+  "name": "Flag as static set/reset latch (9T) — proposed, not simulated",
+  "slug": "flag-latch",
+  "components": [
+    {
+      "id": "VDD",
+      "kind": "vdd",
+      "gx": 9,
+      "gy": 0,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "V_{\\mathrm{DD}}",
+      "port_side": "free"
+    },
+    {
+      "id": "GND",
+      "kind": "gnd",
+      "gx": 10,
+      "gy": 17,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "",
+      "port_side": "free"
+    },
+    {
+      "id": "P_spkb",
+      "kind": "port",
+      "gx": 1,
+      "gy": 3,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "spk̄ᵢ (set)",
+      "port_side": "free"
+    },
+    {
+      "id": "P_ack",
+      "kind": "port",
+      "gx": 1,
+      "gy": 8,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "ACK",
+      "port_side": "free"
+    },
+    {
+      "id": "P_g1",
+      "kind": "port",
+      "gx": 1,
+      "gy": 11,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "g1",
+      "port_side": "free"
+    },
+    {
+      "id": "P_tin",
+      "kind": "port",
+      "gx": 1,
+      "gy": 14,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "Tinᵢ",
+      "port_side": "free"
+    },
+    {
+      "id": "P_F",
+      "kind": "port",
+      "gx": 20,
+      "gy": 11,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "F",
+      "port_side": "right"
+    },
+    {
+      "id": "P_Fb",
+      "kind": "port",
+      "gx": 20,
+      "gy": 5,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "F̄",
+      "port_side": "right"
+    },
+    {
+      "id": "Mset",
+      "kind": "pmos",
+      "gx": 5,
+      "gy": 3,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "Mset",
+      "port_side": "free"
+    },
+    {
+      "id": "Mc1",
+      "kind": "nmos",
+      "gx": 5,
+      "gy": 8,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "Mclr1",
+      "port_side": "free"
+    },
+    {
+      "id": "Mc2",
+      "kind": "nmos",
+      "gx": 5,
+      "gy": 11,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "Mclr2",
+      "port_side": "free"
+    },
+    {
+      "id": "Mc3",
+      "kind": "nmos",
+      "gx": 5,
+      "gy": 14,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "Mclr3",
+      "port_side": "free"
+    },
+    {
+      "id": "Mp2",
+      "kind": "pmos",
+      "gx": 10,
+      "gy": 3,
+      "rot": 0,
+      "flip": true,
+      "label_tex": "fb P (weak)",
+      "port_side": "free"
+    },
+    {
+      "id": "Mn2",
+      "kind": "nmos",
+      "gx": 10,
+      "gy": 8,
+      "rot": 0,
+      "flip": true,
+      "label_tex": "fb N (weak)",
+      "port_side": "free"
+    },
+    {
+      "id": "Mp1",
+      "kind": "pmos",
+      "gx": 15,
+      "gy": 3,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "inv P",
+      "port_side": "free"
+    },
+    {
+      "id": "Mn1",
+      "kind": "nmos",
+      "gx": 15,
+      "gy": 8,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "inv N",
+      "port_side": "free"
+    }
+  ],
+  "nets": [
+    {
+      "id": "n_VDD",
+      "name": "VDD",
+      "label_tex": "VDD",
+      "pins": [
+        {
+          "comp": "VDD",
+          "pin": "p"
+        },
+        {
+          "comp": "Mset",
+          "pin": "s"
+        },
+        {
+          "comp": "Mp2",
+          "pin": "s"
+        },
+        {
+          "comp": "Mp1",
+          "pin": "s"
+        }
+      ]
+    },
+    {
+      "id": "n_GND",
+      "name": "GND",
+      "label_tex": "GND",
+      "pins": [
+        {
+          "comp": "GND",
+          "pin": "p"
+        },
+        {
+          "comp": "Mc3",
+          "pin": "s"
+        },
+        {
+          "comp": "Mn2",
+          "pin": "s"
+        },
+        {
+          "comp": "Mn1",
+          "pin": "s"
+        }
+      ]
+    },
+    {
+      "id": "n_spkb",
+      "name": "spkb",
+      "label_tex": "spkb",
+      "pins": [
+        {
+          "comp": "P_spkb",
+          "pin": "p"
+        },
+        {
+          "comp": "Mset",
+          "pin": "g"
+        }
+      ]
+    },
+    {
+      "id": "n_ACK",
+      "name": "ACK",
+      "label_tex": "ACK",
+      "pins": [
+        {
+          "comp": "P_ack",
+          "pin": "p"
+        },
+        {
+          "comp": "Mc1",
+          "pin": "g"
+        }
+      ]
+    },
+    {
+      "id": "n_g1",
+      "name": "g1",
+      "label_tex": "g1",
+      "pins": [
+        {
+          "comp": "P_g1",
+          "pin": "p"
+        },
+        {
+          "comp": "Mc2",
+          "pin": "g"
+        }
+      ]
+    },
+    {
+      "id": "n_Tin",
+      "name": "Tin",
+      "label_tex": "Tin",
+      "pins": [
+        {
+          "comp": "P_tin",
+          "pin": "p"
+        },
+        {
+          "comp": "Mc3",
+          "pin": "g"
+        }
+      ]
+    },
+    {
+      "id": "n_F",
+      "name": "F",
+      "label_tex": "F",
+      "pins": [
+        {
+          "comp": "Mset",
+          "pin": "d"
+        },
+        {
+          "comp": "Mc1",
+          "pin": "d"
+        },
+        {
+          "comp": "Mp2",
+          "pin": "d"
+        },
+        {
+          "comp": "Mn2",
+          "pin": "d"
+        },
+        {
+          "comp": "Mp1",
+          "pin": "g"
+        },
+        {
+          "comp": "Mn1",
+          "pin": "g"
+        },
+        {
+          "comp": "P_F",
+          "pin": "p"
+        }
+      ]
+    },
+    {
+      "id": "n_Fb",
+      "name": "Fb",
+      "label_tex": "Fb",
+      "pins": [
+        {
+          "comp": "Mp1",
+          "pin": "d"
+        },
+        {
+          "comp": "Mn1",
+          "pin": "d"
+        },
+        {
+          "comp": "Mp2",
+          "pin": "g"
+        },
+        {
+          "comp": "Mn2",
+          "pin": "g"
+        },
+        {
+          "comp": "P_Fb",
+          "pin": "p"
+        }
+      ]
+    },
+    {
+      "id": "n_n1",
+      "name": "n1",
+      "label_tex": "n1",
+      "pins": [
+        {
+          "comp": "Mc1",
+          "pin": "s"
+        },
+        {
+          "comp": "Mc2",
+          "pin": "d"
+        }
+      ]
+    },
+    {
+      "id": "n_n2",
+      "name": "n2",
+      "label_tex": "n2",
+      "pins": [
+        {
+          "comp": "Mc2",
+          "pin": "s"
+        },
+        {
+          "comp": "Mc3",
+          "pin": "d"
+        }
+      ]
+    }
+  ],
+  "probes": [
+    {
+      "id": "v_F",
+      "kind": {
+        "type": "voltage",
+        "net_id": "n_F"
+      },
+      "label_tex": "F",
+      "show_path_effect": true,
+      "show_label": true
+    },
+    {
+      "id": "v_Fb",
+      "kind": {
+        "type": "voltage",
+        "net_id": "n_Fb"
+      },
+      "label_tex": "F̄",
+      "show_path_effect": true,
+      "show_label": true
+    },
+    {
+      "id": "switch_mset",
+      "kind": {
+        "type": "component_state",
+        "comp_id": "Mset",
+        "state_id": "switch"
+      },
+      "label_tex": "",
+      "show_path_effect": true,
+      "show_label": false
+    },
+    {
+      "id": "switch_mc1",
+      "kind": {
+        "type": "component_state",
+        "comp_id": "Mc1",
+        "state_id": "switch"
+      },
+      "label_tex": "",
+      "show_path_effect": true,
+      "show_label": false
+    },
+    {
+      "id": "switch_mc2",
+      "kind": {
+        "type": "component_state",
+        "comp_id": "Mc2",
+        "state_id": "switch"
+      },
+      "label_tex": "",
+      "show_path_effect": true,
+      "show_label": false
+    },
+    {
+      "id": "switch_mc3",
+      "kind": {
+        "type": "component_state",
+        "comp_id": "Mc3",
+        "state_id": "switch"
+      },
+      "label_tex": "",
+      "show_path_effect": true,
+      "show_label": false
+    },
+    {
+      "id": "switch_mp2",
+      "kind": {
+        "type": "component_state",
+        "comp_id": "Mp2",
+        "state_id": "switch"
+      },
+      "label_tex": "",
+      "show_path_effect": true,
+      "show_label": false
+    },
+    {
+      "id": "switch_mn2",
+      "kind": {
+        "type": "component_state",
+        "comp_id": "Mn2",
+        "state_id": "switch"
+      },
+      "label_tex": "",
+      "show_path_effect": true,
+      "show_label": false
+    },
+    {
+      "id": "switch_mp1",
+      "kind": {
+        "type": "component_state",
+        "comp_id": "Mp1",
+        "state_id": "switch"
+      },
+      "label_tex": "",
+      "show_path_effect": true,
+      "show_label": false
+    },
+    {
+      "id": "switch_mn1",
+      "kind": {
+        "type": "component_state",
+        "comp_id": "Mn1",
+        "state_id": "switch"
+      },
+      "label_tex": "",
+      "show_path_effect": true,
+      "show_label": false
+    }
+  ],
+  "options": {
+    "crossing_style": "hop",
+    "align_local_supplies": true,
+    "cell_px": 30.0,
+    "track_pitch_px": 6.5,
+    "hop_radius_px": 5.5,
+    "default_channel_cap": 3
+  }
+}

@@ -1,0 +1,233 @@
+{
+  "name": "CMOS Inverter",
+  "slug": "cmos-inverter",
+  "components": [
+    {
+      "id": "Vin",
+      "kind": "v_source",
+      "gx": 2,
+      "gy": 4,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "V_{\\mathrm{in}}",
+      "port_side": "free",
+      "params": {
+        "value": "0.9"
+      }
+    },
+    {
+      "id": "gnd_in",
+      "kind": "gnd",
+      "gx": 3,
+      "gy": 9,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "",
+      "port_side": "free"
+    },
+    {
+      "id": "Mp",
+      "kind": "pmos",
+      "gx": 7,
+      "gy": 2,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "M_p",
+      "port_side": "free",
+      "params": {
+        "L": "180n",
+        "W": "2u"
+      }
+    },
+    {
+      "id": "Mn",
+      "kind": "nmos",
+      "gx": 7,
+      "gy": 6,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "M_n",
+      "port_side": "free",
+      "params": {
+        "L": "180n",
+        "W": "1u"
+      }
+    },
+    {
+      "id": "vdd_p",
+      "kind": "vdd",
+      "gx": 8,
+      "gy": 1,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "V_{\\mathrm{DD}}",
+      "port_side": "free"
+    },
+    {
+      "id": "gnd_n",
+      "kind": "gnd",
+      "gx": 8,
+      "gy": 9,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "",
+      "port_side": "free"
+    },
+    {
+      "id": "port_x",
+      "kind": "port",
+      "gx": 5,
+      "gy": 5,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "x",
+      "label_offset": [
+        0.0,
+        18.0
+      ],
+      "port_side": "free"
+    },
+    {
+      "id": "port_y",
+      "kind": "port",
+      "gx": 11,
+      "gy": 5,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "y",
+      "label_offset": [
+        18.0,
+        0.0
+      ],
+      "port_side": "right"
+    }
+  ],
+  "nets": [
+    {
+      "id": "n_gnd_in",
+      "name": "gnd_in",
+      "pins": [
+        {
+          "comp": "Vin",
+          "pin": "n"
+        },
+        {
+          "comp": "gnd_in",
+          "pin": "p"
+        }
+      ]
+    },
+    {
+      "id": "n_x",
+      "name": "x",
+      "label_tex": "x",
+      "pins": [
+        {
+          "comp": "Vin",
+          "pin": "p"
+        },
+        {
+          "comp": "port_x",
+          "pin": "p"
+        },
+        {
+          "comp": "Mp",
+          "pin": "g"
+        },
+        {
+          "comp": "Mn",
+          "pin": "g"
+        }
+      ]
+    },
+    {
+      "id": "n_vdd",
+      "name": "vdd",
+      "pins": [
+        {
+          "comp": "vdd_p",
+          "pin": "p"
+        },
+        {
+          "comp": "Mp",
+          "pin": "s"
+        }
+      ]
+    },
+    {
+      "id": "n_y",
+      "name": "y",
+      "label_tex": "y",
+      "pins": [
+        {
+          "comp": "Mp",
+          "pin": "d"
+        },
+        {
+          "comp": "Mn",
+          "pin": "d"
+        },
+        {
+          "comp": "port_y",
+          "pin": "p"
+        }
+      ]
+    },
+    {
+      "id": "n_gnd_n",
+      "name": "gnd_n",
+      "pins": [
+        {
+          "comp": "Mn",
+          "pin": "s"
+        },
+        {
+          "comp": "gnd_n",
+          "pin": "p"
+        }
+      ]
+    }
+  ],
+  "probes": [
+    {
+      "id": "v_x",
+      "kind": {
+        "type": "voltage",
+        "net_id": "n_x"
+      },
+      "label_tex": "V_{x}",
+      "show_path_effect": true,
+      "show_label": true
+    },
+    {
+      "id": "i_mp_d",
+      "kind": {
+        "type": "current",
+        "comp_id": "Mp",
+        "pin": "d"
+      },
+      "label_tex": "I_{M_p}",
+      "show_path_effect": true,
+      "show_label": true
+    },
+    {
+      "id": "switch_mn",
+      "kind": {
+        "type": "component_state",
+        "comp_id": "Mn",
+        "state_id": "switch"
+      },
+      "label_tex": "",
+      "show_path_effect": true,
+      "show_label": false
+    }
+  ],
+  "options": {
+    "crossing_style": "straight",
+    "align_local_supplies": true,
+    "cell_px": 30.0,
+    "track_pitch_px": 6.5,
+    "hop_radius_px": 5.5,
+    "default_channel_cap": 3
+  }
+}
