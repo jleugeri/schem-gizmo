@@ -1,0 +1,87 @@
+{
+ "name": "Transmission-gate 2:1 mux",
+ "slug": "tg_mux",
+ "components": [
+  {
+   "id": "TG1",
+   "kind": "transmission_gate",
+   "gx": 4,
+   "gy": 2
+  },
+  {
+   "id": "TG2",
+   "kind": "transmission_gate",
+   "gx": 4,
+   "gy": 6
+  },
+  {
+   "id": "A",
+   "kind": "port",
+   "dir": "input"
+  },
+  {
+   "id": "B",
+   "kind": "port",
+   "dir": "input"
+  },
+  {
+   "id": "S",
+   "kind": "port",
+   "dir": "input"
+  },
+  {
+   "id": "SB",
+   "kind": "port",
+   "label": "\\overline{S}",
+   "dir": "input"
+  },
+  {
+   "id": "Y",
+   "kind": "port",
+   "dir": "output"
+  }
+ ],
+ "nets": [
+  {
+   "name": "a",
+   "pins": [
+    "A.p",
+    "TG1.a"
+   ]
+  },
+  {
+   "name": "b",
+   "pins": [
+    "B.p",
+    "TG2.a"
+   ]
+  },
+  {
+   "name": "y",
+   "pins": [
+    "TG1.b",
+    "TG2.b",
+    "Y.p"
+   ]
+  },
+  {
+   "name": "s",
+   "pins": [
+    "S.p",
+    "TG1.en",
+    "TG2.enb"
+   ],
+   "draw": "virtual"
+  },
+  {
+   "name": "sb",
+   "pins": [
+    "SB.p",
+    "TG1.enb",
+    "TG2.en"
+   ],
+   "draw": "virtual",
+   "label": "\\overline{S}"
+  }
+ ]
+}

@@ -836,6 +836,23 @@ pub fn render_svg_with_mode(
                 r##"    <line x1="0" y1="{y:.1}" x2="{width:.1}" y2="{y:.1}" stroke="{stroke}" stroke-width="0.8"/>"##
             );
         }
+        // Grid coordinates along the top (gx) and left (gy) edges, so positions can be read off.
+        let axis =
+            r##"font-family="ui-monospace, Menlo, monospace" font-size="7.5" fill="#94a3b8""##;
+        for gx in (routed.min_gx + 1)..=routed.max_gx {
+            let x = ox + gx as f32 * cell_px;
+            let _ = writeln!(
+                svg,
+                r##"    <text class="grid-axis" x="{x:.1}" y="8" text-anchor="middle" {axis}>{gx}</text>"##
+            );
+        }
+        for gy in (routed.min_gy + 1)..=routed.max_gy {
+            let y = oy + gy as f32 * cell_px;
+            let _ = writeln!(
+                svg,
+                r##"    <text class="grid-axis" x="2" y="{y:.1}" dominant-baseline="central" {axis}>{gy}</text>"##
+            );
+        }
         svg.push_str("  </g>\n");
     }
 
@@ -985,7 +1002,20 @@ pub fn render_svg_with_mode(
         let cy = oy + center.y as f32 * cell_px;
         let conn = connected_by_comp.get(&c.id).unwrap_or(&empty_set);
         svg.push_str("    ");
-        svg.push_str(&render_symbol_svg(c, cx, cy, cell_px, conn, editor_mode));
+        if c.kind.is_port() && !schem.options.port_dir_symbols && !c.port_dir.is_none() {
+            let mut plain = c.clone();
+            plain.port_dir = crate::ir::PortDir::None;
+            svg.push_str(&render_symbol_svg(
+                &plain,
+                cx,
+                cy,
+                cell_px,
+                conn,
+                editor_mode,
+            ));
+        } else {
+            svg.push_str(&render_symbol_svg(c, cx, cy, cell_px, conn, editor_mode));
+        }
         svg.push('\n');
     }
     // Emit clickable pin hit targets above symbols in editor mode only
@@ -1062,6 +1092,21 @@ pub fn render_svg_with_mode(
             oy_l = offset[1],
             tex = escape_xml(&c.label_tex),
             html = escape_xml(&crate::texsvg::tex_to_html(&c.label_tex)),
+        );
+    }
+
+    for (k, l) in placed.iter().filter(|l| l.is_net).enumerate() {
+        let (markup, _) = crate::texsvg::tex_to_svg_tspans(&l.tex, 13.0);
+        let _ = writeln!(
+            svg,
+            r##"    <g id="netlabel-{k}" class="schem-net-label" data-net="{net}" data-label-x="{x:.2}" data-label-y="{y:.2}" data-tex="{tex}" data-html="{html}">
+      <text x="{x:.2}" y="{y:.2}" text-anchor="middle" dominant-baseline="central" font-family="Georgia, 'Times New Roman', serif" font-style="italic" font-size="13" fill="#0f172a">{markup}</text>
+    </g>"##,
+            net = escape_xml(&l.owner),
+            x = l.cx,
+            y = l.cy,
+            tex = escape_xml(&l.tex),
+            html = escape_xml(&crate::texsvg::tex_to_html(&l.tex)),
         );
     }
 
@@ -1384,6 +1429,9 @@ pub fn generate_keyframes_json(schem: &Schematic, routed: &RoutedSchematic) -> J
 pub struct PlacedLabel {
     pub owner: String,
     pub is_probe: bool,
+    /// Net label at a label-only net's pin stub (`owner` is the net id; `tex` its TeX source).
+    pub is_net: bool,
+    pub tex: String,
     pub text: String,
     pub offset: [f32; 2],
     pub cx: f32,
@@ -1444,7 +1492,45 @@ pub fn place_labels(
         }
     }
 
+    // Net labels of cut / virtual nets at the router's anchors, reserved before others.
     let mut out = Vec::new();
+    for rn in &routed.nets {
+        let Some(n) = schem.net(&rn.net_id) else {
+            continue;
+        };
+        // Without its own label, a net is named like the external port on it.
+        let tex = n.label_tex.clone().unwrap_or_else(|| {
+            n.pins
+                .iter()
+                .filter_map(|p| schem.component(&p.comp))
+                .find(|c| c.kind.is_port() && !c.label_tex.is_empty())
+                .map(|c| c.label_tex.clone())
+                .unwrap_or_else(|| n.name.clone())
+        });
+        let plain = tex_to_plain_svg_label(&tex);
+        let (hw, hh) = comp_label_half_size(&plain);
+        for a in &rn.labels {
+            let [dx, dy] = a.dir;
+            let (lx, ly) = if dx != 0.0 {
+                (a.x + dx * (hw + 3.0), a.y)
+            } else {
+                (a.x, a.y + dy * (hh + 1.0))
+            };
+            occ.mark_label_box(lx, ly, hw, hh);
+            out.push(PlacedLabel {
+                owner: n.id.clone(),
+                is_probe: false,
+                is_net: true,
+                tex: tex.clone(),
+                text: plain.clone(),
+                offset: [lx - a.x, ly - a.y],
+                cx: lx,
+                cy: ly,
+                half_w: hw,
+                half_h: hh,
+            });
+        }
+    }
     for c in &schem.components {
         if c.label_tex.trim().is_empty() {
             continue;
@@ -1456,12 +1542,14 @@ pub fn place_labels(
             Some(pinned) => pinned,
             None if c.kind == ComponentKind::Module => [0.0, 0.0],
             None if c.kind.is_port() && c.port_side != crate::ir::PortSide::Free => {
-                // Edge ports: label sits just outside the pin, on the drawing's edge side.
+                // Edge ports: label sits just outside the pin, on the drawing's edge side (beyond
+                // the input pentagon, whose body points that way).
+                let gap = 9.0 + crate::symbols::port_symbol_reach(c, &schem.options);
                 let off = match c.port_side {
-                    crate::ir::PortSide::Left => [-(hw + 9.0), 0.0],
-                    crate::ir::PortSide::Right => [hw + 9.0, 0.0],
-                    crate::ir::PortSide::Top => [0.0, -(hh + 9.0)],
-                    _ => [0.0, hh + 9.0],
+                    crate::ir::PortSide::Left => [-(hw + gap), 0.0],
+                    crate::ir::PortSide::Right => [hw + gap, 0.0],
+                    crate::ir::PortSide::Top => [0.0, -(hh + gap)],
+                    _ => [0.0, hh + gap],
                 };
                 occ.mark_label_box(cx + off[0], cy + off[1], hw, hh);
                 off
@@ -1484,12 +1572,18 @@ pub fn place_labels(
                 if pref[1] != 0.0 {
                     pref[1] = pref[1].signum() * pref[1].abs().max(body_hh + hh + 2.0);
                 }
+                if c.kind.is_port() {
+                    // Centre a free input port's label over its pentagon body.
+                    pref[0] -= crate::symbols::port_symbol_reach(c, &schem.options) * 0.5;
+                }
                 occ.place_label(cx, cy, pref, hw, hh, width, height)
             }
         };
         out.push(PlacedLabel {
             owner: c.id.clone(),
             is_probe: false,
+            is_net: false,
+            tex: c.label_tex.clone(),
             text: plain,
             offset,
             cx: cx + offset[0],
@@ -1518,6 +1612,8 @@ pub fn place_labels(
         out.push(PlacedLabel {
             owner: probe.id.clone(),
             is_probe: true,
+            is_net: false,
+            tex: probe.label_tex.clone(),
             text: plain,
             offset,
             cx: ax + offset[0],

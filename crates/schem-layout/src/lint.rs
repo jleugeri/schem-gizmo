@@ -99,11 +99,17 @@ pub fn check_layout(schem: &Schematic, routed: &RoutedSchematic) -> Vec<LayoutIs
         }
     }
 
-    // Every pin of a routed net must actually be touched by that net's wires.
+    // Every pin of a wired part of a net must actually be touched by that net's wires (pins standing
+    // alone in a cut / virtual net carry a label instead).
     for n in &schem.nets {
         if n.pins.len() < 2 {
             continue;
         }
+        let lone: Vec<crate::ir::PinRef> = crate::routing::fragments::net_fragments(schem, n)
+            .into_iter()
+            .filter(|f| f.pins.len() == 1)
+            .flat_map(|f| f.pins)
+            .collect();
         let Some(rn) = routed.nets.iter().find(|r| r.net_id == n.id) else {
             continue;
         };
@@ -120,6 +126,9 @@ pub fn check_layout(schem: &Schematic, routed: &RoutedSchematic) -> Vec<LayoutIs
             let Some(pt) = pts[i] else {
                 continue;
             };
+            if lone.contains(pr) {
+                continue;
+            }
             // Pins that abut another pin of the same net (series stack, cap on GND) need no wire.
             let abuts = pts
                 .iter()
@@ -140,6 +149,82 @@ pub fn check_layout(schem: &Schematic, routed: &RoutedSchematic) -> Vec<LayoutIs
                         pr.comp, pr.pin, n.name
                     ),
                     ids: vec![pr.comp.clone(), n.id.clone()],
+                    at: Some([ox + pt.x as f32 * cell_px, oy + pt.y as f32 * cell_px]),
+                });
+            }
+        }
+    }
+
+    // Wires must not run through a part's interior, nor reach a pin from the body side.
+    for rn in &routed.nets {
+        let mut reported_bodies: BTreeSet<String> = BTreeSet::new();
+        for sg in &rn.route.segments {
+            let (dx, dy) = ((sg.b.x - sg.a.x).signum(), (sg.b.y - sg.a.y).signum());
+            let mut pts = vec![(sg.a.x, sg.a.y)];
+            let (mut x, mut y) = (sg.a.x, sg.a.y);
+            while (x, y) != (sg.b.x, sg.b.y) {
+                x += dx;
+                y += dy;
+                pts.push((x, y));
+            }
+            for c in &schem.components {
+                let (w, h) = c.footprint();
+                if w == 0 || h == 0 || reported_bodies.contains(&c.id) {
+                    continue;
+                }
+                let inside =
+                    |&(x, y): &(i32, i32)| x > c.gx && x < c.gx + w && y > c.gy && y < c.gy + h;
+                if let Some(&(x, y)) = pts.iter().find(|p| inside(p)) {
+                    reported_bodies.insert(c.id.clone());
+                    issues.push(LayoutIssue {
+                        severity: "error",
+                        kind: "wire_through_symbol",
+                        message: format!(
+                            "net `{}` runs through symbol {} at ({x},{y}); route around it or flip/move the part",
+                            rn.name, c.id
+                        ),
+                        ids: vec![rn.net_id.clone(), c.id.clone()],
+                        at: Some([ox + x as f32 * cell_px, oy + y as f32 * cell_px]),
+                    });
+                }
+            }
+        }
+    }
+    for n in &schem.nets {
+        let Some(rn) = routed.nets.iter().find(|r| r.net_id == n.id) else {
+            continue;
+        };
+        for pr in &n.pins {
+            let Some(c) = schem.component(&pr.comp) else {
+                continue;
+            };
+            if c.kind.is_port() || c.kind.is_supply() {
+                continue;
+            }
+            let (Some(pt), Some((a, b))) = (
+                pin_grid_pos(c, &pr.pin),
+                crate::symbols::pin_stub_world(c, &pr.pin, 0.0, 0.0, cell_px, 1.0),
+            ) else {
+                continue;
+            };
+            // Unit step pointing back into the body.
+            let inward = ((a.0 - b.0).signum() as i32, (a.1 - b.1).signum() as i32);
+            let behind = (pt.x + inward.0, pt.y + inward.1);
+            let enters_from_behind = rn.route.segments.iter().any(|sg| {
+                let (x0, x1) = (sg.a.x.min(sg.b.x), sg.a.x.max(sg.b.x));
+                let (y0, y1) = (sg.a.y.min(sg.b.y), sg.a.y.max(sg.b.y));
+                let on = |(x, y): (i32, i32)| x >= x0 && x <= x1 && y >= y0 && y <= y1;
+                on((pt.x, pt.y)) && on(behind)
+            });
+            if enters_from_behind {
+                issues.push(LayoutIssue {
+                    severity: "error",
+                    kind: "pin_entered_from_behind",
+                    message: format!(
+                        "wire of net `{}` reaches pin {}.{} from the body side; flip {} or route from the other side",
+                        n.name, c.id, pr.pin, c.id
+                    ),
+                    ids: vec![c.id.clone(), n.id.clone()],
                     at: Some([ox + pt.x as f32 * cell_px, oy + pt.y as f32 * cell_px]),
                 });
             }
@@ -387,6 +472,26 @@ pub fn check_layout(schem: &Schematic, routed: &RoutedSchematic) -> Vec<LayoutIs
                             sa.y1.max(sa.y2).min(sb.y1.max(sb.y2)),
                         )
                     };
+                    // Same line and overlapping or touching end-to-end: reads as a short.
+                    if gap <= 0.1 && hi - lo > -0.5 {
+                        let at = if sa.is_horizontal {
+                            [(lo + hi) / 2.0, sa.y1]
+                        } else {
+                            [sa.x1, (lo + hi) / 2.0]
+                        };
+                        issues.push(LayoutIssue {
+                            severity: "error",
+                            kind: "wires_overlap",
+                            message: format!(
+                                "nets `{}` and `{}` meet or overlap on the same line (looks shorted)",
+                                a.name, b.name
+                            ),
+                            ids: vec![a.net_id.clone(), b.net_id.clone()],
+                            at: Some(at),
+                        });
+                        reported.insert(key);
+                        break 'outer;
+                    }
                     if gap > 0.1 && gap < near && hi - lo >= min_run {
                         let at = if sa.is_horizontal {
                             [(lo + hi) / 2.0, sa.y1]
@@ -446,6 +551,67 @@ mod tests {
             .into_iter()
             .map(|i| i.kind)
             .collect()
+    }
+
+    #[test]
+    fn label_only_net_draws_stubs_and_labels_not_wires() {
+        let spec: CompactCircuitSpec = serde_json::from_value(serde_json::json!({
+            "components": [
+                {"id": "A", "kind": "transmission_gate", "gx": 2, "gy": 2},
+                {"id": "B", "kind": "transmission_gate", "gx": 8, "gy": 2},
+                {"id": "P", "kind": "port", "gx": 0, "gy": 3}
+            ],
+            "nets": [
+                {"name": "clk", "label": "\\mathrm{CLK}", "label_only": true,
+                 "pins": ["A.en", "B.en", "P.p"]},
+                {"name": "x", "pins": ["A.b", "B.a"]}
+            ]
+        }))
+        .unwrap();
+        let schem = build_schematic_from_spec(&spec).unwrap();
+        let routed = route_schematic(&schem);
+        let clk = routed.nets.iter().find(|n| n.name == "clk").unwrap();
+        // Only the port's link to its nearest pin is a wire, and it is part of the grid route.
+        let p_pin = pin_grid_pos(schem.component("P").unwrap(), "p").unwrap();
+        let a_en = pin_grid_pos(schem.component("A").unwrap(), "en").unwrap();
+        let ends: Vec<_> = clk.route.segments.iter().flat_map(|s| [s.a, s.b]).collect();
+        assert!(ends.contains(&p_pin) && ends.contains(&a_en), "{ends:?}");
+        let svg = crate::svg_emit::render_svg(&schem, &routed, false);
+        // The port is wired to its nearest pin (A.en); only B.en gets a net label.
+        assert_eq!(svg.matches("class=\"schem-net-label\"").count(), 1);
+        let issues = check_layout(&schem, &routed);
+        assert!(
+            !issues.iter().any(|i| i.kind == "pin_not_wired"),
+            "{issues:?}"
+        );
+    }
+
+    #[test]
+    fn edge_input_port_on_label_only_net_stays_unwired() {
+        let spec: CompactCircuitSpec = serde_json::from_value(serde_json::json!({
+            "components": [
+                {"id": "A", "kind": "transmission_gate", "gx": 2, "gy": 2},
+                {"id": "B", "kind": "transmission_gate", "gx": 8, "gy": 2},
+                {"id": "P", "kind": "port", "gx": 0, "gy": 3, "port_side": "left", "dir": "in"},
+                {"id": "Q", "kind": "port", "gx": 13, "gy": 3, "dir": "output"}
+            ],
+            "nets": [
+                {"name": "clk", "label_only": true, "pins": ["A.en", "B.en", "P.p"]},
+                {"name": "x", "pins": ["A.b", "B.a"]},
+                {"name": "y", "pins": ["B.b", "Q.p"]}
+            ]
+        }))
+        .unwrap();
+        let mut schem = build_schematic_from_spec(&spec).unwrap();
+        let routed = route_schematic(&schem);
+        let clk = routed.nets.iter().find(|n| n.name == "clk").unwrap();
+        assert!(clk.route.segments.is_empty());
+        let svg = crate::svg_emit::render_svg(&schem, &routed, false);
+        assert_eq!(svg.matches("class=\"schem-net-label\"").count(), 2);
+        assert!(svg.contains("class=\"port-input\"") && svg.contains("class=\"port-output\""));
+        schem.options.port_dir_symbols = false;
+        let svg = crate::svg_emit::render_svg(&schem, &routed, false);
+        assert!(!svg.contains("port-input") && !svg.contains("port-output"));
     }
 
     #[test]

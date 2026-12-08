@@ -1,411 +1,317 @@
 {
-  "name": "Static master-slave D flip-flop (transmission gates, ~22T) — positive edge",
-  "slug": "dff-tg",
-  "components": [
-    {
-      "id": "P_D",
-      "kind": "port",
-      "gx": 1,
-      "gy": 5,
-      "rot": 0,
-      "flip": false,
-      "label_tex": "D",
-      "port_side": "free"
-    },
-    {
-      "id": "P_clk",
-      "kind": "port",
-      "gx": 1,
-      "gy": 14,
-      "rot": 0,
-      "flip": false,
-      "label_tex": "CLK",
-      "port_side": "free"
-    },
-    {
-      "id": "P_Q",
-      "kind": "port",
-      "gx": 24,
-      "gy": 5,
-      "rot": 0,
-      "flip": false,
-      "label_tex": "Q",
-      "port_side": "right"
-    },
-    {
-      "id": "Ick",
-      "kind": "not",
-      "gx": 5,
-      "gy": 14,
-      "rot": 0,
-      "flip": false,
-      "label_tex": "clk inv",
-      "port_side": "free"
-    },
-    {
-      "id": "TG1",
-      "kind": "transmission_gate",
-      "gx": 4,
-      "gy": 5,
-      "rot": 0,
-      "flip": false,
-      "label_tex": "TG1 (master in)",
-      "port_side": "free"
-    },
-    {
-      "id": "I1",
-      "kind": "not",
-      "gx": 10,
-      "gy": 5,
-      "rot": 0,
-      "flip": false,
-      "label_tex": "I1",
-      "port_side": "free"
-    },
-    {
-      "id": "I2",
-      "kind": "not",
-      "gx": 8,
-      "gy": 9,
-      "rot": 0,
-      "flip": true,
-      "label_tex": "I2 (fb)",
-      "port_side": "free"
-    },
-    {
-      "id": "TG2",
-      "kind": "transmission_gate",
-      "gx": 5,
-      "gy": 9,
-      "rot": 0,
-      "flip": false,
-      "label_tex": "TG2 (master fb)",
-      "port_side": "free"
-    },
-    {
-      "id": "TG3",
-      "kind": "transmission_gate",
-      "gx": 13,
-      "gy": 5,
-      "rot": 0,
-      "flip": false,
-      "label_tex": "TG3 (slave in)",
-      "port_side": "free"
-    },
-    {
-      "id": "I3",
-      "kind": "not",
-      "gx": 18,
-      "gy": 5,
-      "rot": 0,
-      "flip": false,
-      "label_tex": "I3",
-      "port_side": "free"
-    },
-    {
-      "id": "I4",
-      "kind": "not",
-      "gx": 18,
-      "gy": 9,
-      "rot": 0,
-      "flip": true,
-      "label_tex": "I4 (fb)",
-      "port_side": "free"
-    },
-    {
-      "id": "TG4",
-      "kind": "transmission_gate",
-      "gx": 15,
-      "gy": 9,
-      "rot": 0,
-      "flip": false,
-      "label_tex": "TG4 (slave fb)",
-      "port_side": "free"
-    }
-  ],
-  "nets": [
-    {
-      "id": "n_D",
-      "name": "D",
-      "label_tex": "D",
-      "pins": [
-        {
-          "comp": "P_D",
-          "pin": "p"
-        },
-        {
-          "comp": "TG1",
-          "pin": "a"
-        }
-      ]
-    },
-    {
-      "id": "n_clk",
-      "name": "clk",
-      "label_tex": "clk",
-      "pins": [
-        {
-          "comp": "P_clk",
-          "pin": "p"
-        },
-        {
-          "comp": "Ick",
-          "pin": "in"
-        },
-        {
-          "comp": "TG1",
-          "pin": "enb"
-        },
-        {
-          "comp": "TG2",
-          "pin": "en"
-        },
-        {
-          "comp": "TG3",
-          "pin": "en"
-        },
-        {
-          "comp": "TG4",
-          "pin": "enb"
-        }
-      ]
-    },
-    {
-      "id": "n_clkb",
-      "name": "clkb",
-      "label_tex": "clkb",
-      "pins": [
-        {
-          "comp": "Ick",
-          "pin": "out"
-        },
-        {
-          "comp": "TG1",
-          "pin": "en"
-        },
-        {
-          "comp": "TG2",
-          "pin": "enb"
-        },
-        {
-          "comp": "TG3",
-          "pin": "enb"
-        },
-        {
-          "comp": "TG4",
-          "pin": "en"
-        }
-      ]
-    },
-    {
-      "id": "n_m",
-      "name": "m",
-      "label_tex": "m",
-      "pins": [
-        {
-          "comp": "TG1",
-          "pin": "b"
-        },
-        {
-          "comp": "TG2",
-          "pin": "b"
-        },
-        {
-          "comp": "I1",
-          "pin": "in"
-        }
-      ]
-    },
-    {
-      "id": "n_mb",
-      "name": "mb",
-      "label_tex": "mb",
-      "pins": [
-        {
-          "comp": "I1",
-          "pin": "out"
-        },
-        {
-          "comp": "I2",
-          "pin": "in"
-        },
-        {
-          "comp": "TG3",
-          "pin": "a"
-        }
-      ]
-    },
-    {
-      "id": "n_mf",
-      "name": "mf",
-      "label_tex": "mf",
-      "pins": [
-        {
-          "comp": "I2",
-          "pin": "out"
-        },
-        {
-          "comp": "TG2",
-          "pin": "a"
-        }
-      ]
-    },
-    {
-      "id": "n_s",
-      "name": "s",
-      "label_tex": "s",
-      "pins": [
-        {
-          "comp": "TG3",
-          "pin": "b"
-        },
-        {
-          "comp": "TG4",
-          "pin": "b"
-        },
-        {
-          "comp": "I3",
-          "pin": "in"
-        }
-      ]
-    },
-    {
-      "id": "n_Q",
-      "name": "Q",
-      "label_tex": "Q",
-      "pins": [
-        {
-          "comp": "I3",
-          "pin": "out"
-        },
-        {
-          "comp": "I4",
-          "pin": "in"
-        },
-        {
-          "comp": "P_Q",
-          "pin": "p"
-        }
-      ]
-    },
-    {
-      "id": "n_sf",
-      "name": "sf",
-      "label_tex": "sf",
-      "pins": [
-        {
-          "comp": "I4",
-          "pin": "out"
-        },
-        {
-          "comp": "TG4",
-          "pin": "a"
-        }
-      ]
-    }
-  ],
-  "probes": [
-    {
-      "id": "v_D",
-      "kind": {
-        "type": "voltage",
-        "net_id": "n_D"
-      },
-      "label_tex": "D",
-      "show_path_effect": true,
-      "show_label": true
-    },
-    {
-      "id": "v_clk",
-      "kind": {
-        "type": "voltage",
-        "net_id": "n_clk"
-      },
-      "label_tex": "CLK",
-      "show_path_effect": true,
-      "show_label": true
-    },
-    {
-      "id": "v_m",
-      "kind": {
-        "type": "voltage",
-        "net_id": "n_m"
-      },
-      "label_tex": "m",
-      "show_path_effect": true,
-      "show_label": true
-    },
-    {
-      "id": "v_s",
-      "kind": {
-        "type": "voltage",
-        "net_id": "n_s"
-      },
-      "label_tex": "s",
-      "show_path_effect": true,
-      "show_label": true
-    },
-    {
-      "id": "v_Q",
-      "kind": {
-        "type": "voltage",
-        "net_id": "n_Q"
-      },
-      "label_tex": "Q",
-      "show_path_effect": true,
-      "show_label": true
-    },
-    {
-      "id": "switch_tg1",
-      "kind": {
-        "type": "component_state",
-        "comp_id": "TG1",
-        "state_id": "switch"
-      },
-      "label_tex": "",
-      "show_path_effect": true,
-      "show_label": false
-    },
-    {
-      "id": "switch_tg2",
-      "kind": {
-        "type": "component_state",
-        "comp_id": "TG2",
-        "state_id": "switch"
-      },
-      "label_tex": "",
-      "show_path_effect": true,
-      "show_label": false
-    },
-    {
-      "id": "switch_tg3",
-      "kind": {
-        "type": "component_state",
-        "comp_id": "TG3",
-        "state_id": "switch"
-      },
-      "label_tex": "",
-      "show_path_effect": true,
-      "show_label": false
-    },
-    {
-      "id": "switch_tg4",
-      "kind": {
-        "type": "component_state",
-        "comp_id": "TG4",
-        "state_id": "switch"
-      },
-      "label_tex": "",
-      "show_path_effect": true,
-      "show_label": false
-    }
-  ],
-  "options": {
-    "crossing_style": "hop",
-    "align_local_supplies": true,
-    "cell_px": 30.0,
-    "track_pitch_px": 6.5,
-    "hop_radius_px": 5.5,
-    "default_channel_cap": 3
+ "name": "Static master-slave D flip-flop (transmission gates), positive edge",
+ "slug": "dff-tg",
+ "components": [
+  {
+   "id": "P_D",
+   "kind": "port",
+   "gx": 1,
+   "gy": 5,
+   "rot": 0,
+   "flip": false,
+   "label_tex": "D",
+   "port_side": "free"
+  },
+  {
+   "id": "P_clk",
+   "kind": "port",
+   "gx": 1,
+   "gy": 15,
+   "rot": 0,
+   "flip": false,
+   "label_tex": "\\mathrm{CLK}",
+   "port_side": "free"
+  },
+  {
+   "id": "P_Q",
+   "kind": "port",
+   "gx": 24,
+   "gy": 5,
+   "rot": 0,
+   "flip": false,
+   "label_tex": "Q",
+   "port_side": "right"
+  },
+  {
+   "id": "Ick",
+   "kind": "not",
+   "gx": 5,
+   "gy": 14,
+   "rot": 0,
+   "flip": false,
+   "label_tex": "I_{\\mathrm{clk}}",
+   "port_side": "free"
+  },
+  {
+   "id": "TG1",
+   "kind": "transmission_gate",
+   "gx": 4,
+   "gy": 5,
+   "rot": 0,
+   "flip": false,
+   "label_tex": "\\mathrm{TG}_1",
+   "port_side": "free"
+  },
+  {
+   "id": "I1",
+   "kind": "not",
+   "gx": 10,
+   "gy": 5,
+   "rot": 0,
+   "flip": false,
+   "label_tex": "I_1",
+   "port_side": "free"
+  },
+  {
+   "id": "I2",
+   "kind": "not",
+   "gx": 8,
+   "gy": 9,
+   "rot": 0,
+   "flip": true,
+   "label_tex": "I_2",
+   "port_side": "free"
+  },
+  {
+   "id": "TG2",
+   "kind": "transmission_gate",
+   "gx": 5,
+   "gy": 9,
+   "rot": 0,
+   "flip": false,
+   "label_tex": "\\mathrm{TG}_2",
+   "port_side": "free"
+  },
+  {
+   "id": "TG3",
+   "kind": "transmission_gate",
+   "gx": 13,
+   "gy": 5,
+   "rot": 0,
+   "flip": false,
+   "label_tex": "\\mathrm{TG}_3",
+   "port_side": "free"
+  },
+  {
+   "id": "I3",
+   "kind": "not",
+   "gx": 18,
+   "gy": 5,
+   "rot": 0,
+   "flip": false,
+   "label_tex": "I_3",
+   "port_side": "free"
+  },
+  {
+   "id": "I4",
+   "kind": "not",
+   "gx": 18,
+   "gy": 9,
+   "rot": 0,
+   "flip": true,
+   "label_tex": "I_4",
+   "port_side": "free"
+  },
+  {
+   "id": "TG4",
+   "kind": "transmission_gate",
+   "gx": 15,
+   "gy": 9,
+   "rot": 0,
+   "flip": false,
+   "label_tex": "\\mathrm{TG}_4",
+   "port_side": "free"
   }
+ ],
+ "nets": [
+  {
+   "id": "n_D",
+   "name": "D",
+   "label_tex": "D",
+   "pins": [
+    {
+     "comp": "P_D",
+     "pin": "p"
+    },
+    {
+     "comp": "TG1",
+     "pin": "a"
+    }
+   ]
+  },
+  {
+   "id": "n_clk",
+   "name": "clk",
+   "label_tex": "\\mathrm{CLK}",
+   "pins": [
+    {
+     "comp": "P_clk",
+     "pin": "p"
+    },
+    {
+     "comp": "Ick",
+     "pin": "in"
+    },
+    {
+     "comp": "TG1",
+     "pin": "enb"
+    },
+    {
+     "comp": "TG2",
+     "pin": "en"
+    },
+    {
+     "comp": "TG3",
+     "pin": "en"
+    },
+    {
+     "comp": "TG4",
+     "pin": "enb"
+    }
+   ],
+   "label_only": true
+  },
+  {
+   "id": "n_clkb",
+   "name": "clkb",
+   "label_tex": "\\overline{\\mathrm{CLK}}",
+   "pins": [
+    {
+     "comp": "Ick",
+     "pin": "out"
+    },
+    {
+     "comp": "TG1",
+     "pin": "en"
+    },
+    {
+     "comp": "TG2",
+     "pin": "enb"
+    },
+    {
+     "comp": "TG3",
+     "pin": "enb"
+    },
+    {
+     "comp": "TG4",
+     "pin": "en"
+    }
+   ],
+   "label_only": true
+  },
+  {
+   "id": "n_m",
+   "name": "m",
+   "label_tex": "m",
+   "pins": [
+    {
+     "comp": "TG1",
+     "pin": "b"
+    },
+    {
+     "comp": "TG2",
+     "pin": "b"
+    },
+    {
+     "comp": "I1",
+     "pin": "in"
+    }
+   ]
+  },
+  {
+   "id": "n_mb",
+   "name": "mb",
+   "label_tex": "mb",
+   "pins": [
+    {
+     "comp": "I1",
+     "pin": "out"
+    },
+    {
+     "comp": "I2",
+     "pin": "in"
+    },
+    {
+     "comp": "TG3",
+     "pin": "a"
+    }
+   ]
+  },
+  {
+   "id": "n_mf",
+   "name": "mf",
+   "label_tex": "mf",
+   "pins": [
+    {
+     "comp": "I2",
+     "pin": "out"
+    },
+    {
+     "comp": "TG2",
+     "pin": "a"
+    }
+   ]
+  },
+  {
+   "id": "n_s",
+   "name": "s",
+   "label_tex": "s",
+   "pins": [
+    {
+     "comp": "TG3",
+     "pin": "b"
+    },
+    {
+     "comp": "TG4",
+     "pin": "b"
+    },
+    {
+     "comp": "I3",
+     "pin": "in"
+    }
+   ]
+  },
+  {
+   "id": "n_Q",
+   "name": "Q",
+   "label_tex": "Q",
+   "pins": [
+    {
+     "comp": "I3",
+     "pin": "out"
+    },
+    {
+     "comp": "I4",
+     "pin": "in"
+    },
+    {
+     "comp": "P_Q",
+     "pin": "p"
+    }
+   ]
+  },
+  {
+   "id": "n_sf",
+   "name": "sf",
+   "label_tex": "sf",
+   "pins": [
+    {
+     "comp": "I4",
+     "pin": "out"
+    },
+    {
+     "comp": "TG4",
+     "pin": "a"
+    }
+   ]
+  }
+ ],
+ "options": {
+  "crossing_style": "straight",
+  "align_local_supplies": true,
+  "cell_px": 30.0,
+  "track_pitch_px": 6.5,
+  "hop_radius_px": 5.5,
+  "default_channel_cap": 3
+ }
 }

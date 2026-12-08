@@ -8,14 +8,16 @@
 //! - Bus marker placement between bus start and first corner or split
 
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 
-use crate::ir::{CrossingStyle, GridPoint, GridSegment, Net, NetRoute, Schematic};
+use crate::ir::{CrossingStyle, GridPoint, GridSegment, NetRoute, Schematic};
+use crate::routing::fragments::{Fragment, net_fragments};
+use crate::routing::{RouteTask, RoutingProblem, WireRouter, default_router};
 use crate::symbols::{
-    EdgePolicy, all_component_pins, build_edge_policies, canonical_unit_edge,
-    component_center_grid, pin_grid_pos, pin_leads_world,
+    all_component_pins, build_edge_policies, canonical_unit_edge, component_center_grid,
+    pin_grid_pos, pin_leads_world,
 };
 
 #[derive(Clone, Debug, Serialize)]
@@ -49,6 +51,74 @@ pub struct RoutedNet {
     pub junctions_px: Vec<[f32; 2]>,
     pub waypoints_px: Vec<[f32; 2]>,
     pub bus_marker: Option<BusMarkerPx>,
+    /// Where this net's name labels go (labelled parts of cut / virtual nets).
+    pub labels: Vec<NetLabelAnchor>,
+    /// Number of separately drawn parts (1 = drawn whole).
+    pub parts: usize,
+}
+
+/// A net-name label position: the label sits next to `(x, y)` on the side `dir` points to.
+#[derive(Clone, Debug, Serialize)]
+pub struct NetLabelAnchor {
+    pub x: f32,
+    pub y: f32,
+    pub dir: [f32; 2],
+}
+
+fn fragment_task_id(net_id: &str, k: usize, parts: usize) -> String {
+    if parts <= 1 {
+        net_id.to_string()
+    } else {
+        format!("{net_id}#{k}")
+    }
+}
+
+/// Midpoint of the longest straight run of `edges`, with the label side: above a horizontal run,
+/// right of a vertical one.
+fn longest_run_anchor(
+    edges: &BTreeSet<(GridPoint, GridPoint)>,
+    to_px: &impl Fn(GridPoint) -> (f32, f32),
+) -> Option<(f32, f32, [f32; 2])> {
+    let mut best: Option<(i32, bool, GridPoint, GridPoint)> = None;
+    for horizontal in [true, false] {
+        let mut lines: BTreeMap<i32, Vec<i32>> = BTreeMap::new();
+        for &(a, b) in edges {
+            if horizontal && a.y == b.y {
+                lines.entry(a.y).or_default().push(a.x.min(b.x));
+            } else if !horizontal && a.x == b.x {
+                lines.entry(a.x).or_default().push(a.y.min(b.y));
+            }
+        }
+        for (line, mut starts) in lines {
+            starts.sort();
+            let mut i = 0;
+            while i < starts.len() {
+                let s0 = starts[i];
+                let mut end = s0 + 1;
+                while i + 1 < starts.len() && starts[i + 1] == end {
+                    i += 1;
+                    end += 1;
+                }
+                let len = end - s0;
+                // Prefer horizontal runs: a vertical one must be clearly longer.
+                let score = if horizontal { len * 2 } else { len };
+                if best.is_none_or(|(b, ..)| score > b) {
+                    let (a, b) = if horizontal {
+                        (GridPoint::new(s0, line), GridPoint::new(end, line))
+                    } else {
+                        (GridPoint::new(line, s0), GridPoint::new(line, end))
+                    };
+                    best = Some((score, horizontal, a, b));
+                }
+                i += 1;
+            }
+        }
+    }
+    let (_, horizontal, a, b) = best?;
+    let (ax, ay) = to_px(a);
+    let (bx, by) = to_px(b);
+    let dir = if horizontal { [0.0, -1.0] } else { [1.0, 0.0] };
+    Some(((ax + bx) * 0.5, (ay + by) * 0.5, dir))
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -68,31 +138,6 @@ pub struct RoutedSchematic {
     pub nets: Vec<RoutedNet>,
     pub crossings: Vec<CrossingPx>,
     pub overflow_edges: usize,
-}
-
-#[derive(Clone, Copy, PartialEq)]
-struct HeapState {
-    cost: f32,
-    pos: GridPoint,
-    dir: u8, // 0 = none, 1 = H, 2 = V
-}
-
-impl Eq for HeapState {}
-
-impl Ord for HeapState {
-    fn cmp(&self, other: &Self) -> Ordering {
-        other
-            .cost
-            .partial_cmp(&self.cost)
-            .unwrap_or(Ordering::Equal)
-            .then_with(|| (self.pos.x, self.pos.y).cmp(&(other.pos.x, other.pos.y)))
-    }
-}
-
-impl PartialOrd for HeapState {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
 }
 
 /// Decompose a `NetRoute` into canonical unit edges `(|dx| + |dy| == 1)`.
@@ -184,272 +229,12 @@ pub fn unit_edges_to_route(edges: &BTreeSet<(GridPoint, GridPoint)>) -> NetRoute
     NetRoute { segments }
 }
 
-fn edge_capacity(
-    edge: (GridPoint, GridPoint),
-    net_id: &str,
-    policies: &BTreeMap<(GridPoint, GridPoint), EdgePolicy>,
-    default_cap: usize,
-) -> usize {
-    match policies.get(&edge) {
-        Some(EdgePolicy::Blocked) => 0,
-        Some(EdgePolicy::ConditionalNet(allowed)) => usize::from(allowed == net_id),
-        Some(EdgePolicy::Open(c)) => *c,
-        None => default_cap,
-    }
-}
+/// Length of a labelled pin stub (single-pin part of a cut or virtual net), in grid cells.
+pub const NET_LABEL_STUB_CELLS: f32 = 0.45;
 
-/// A* helper connecting `start` to any vertex in `targets`.
-#[allow(clippy::too_many_arguments)]
-fn astar_connect(
-    net_id: &str,
-    start: GridPoint,
-    targets: &BTreeSet<GridPoint>,
-    bounds: (i32, i32, i32, i32),
-    policies: &BTreeMap<(GridPoint, GridPoint), EdgePolicy>,
-    default_cap: usize,
-    other_net_pins: &BTreeSet<GridPoint>,
-    usage: &BTreeMap<(GridPoint, GridPoint), usize>,
-    hist_cost: &BTreeMap<(GridPoint, GridPoint), f32>,
-    vertex_other_nets: &BTreeMap<GridPoint, usize>,
-    tree_edges: &mut BTreeSet<(GridPoint, GridPoint)>,
-    tree_verts: &mut BTreeSet<GridPoint>,
-    discourage_reuse: bool,
-) {
-    if targets.is_empty() || targets.contains(&start) {
-        tree_verts.insert(start);
-        return;
-    }
-
-    let mut vert_deg: BTreeMap<GridPoint, usize> = BTreeMap::new();
-    for &(a, b) in tree_edges.iter() {
-        *vert_deg.entry(a).or_default() += 1;
-        *vert_deg.entry(b).or_default() += 1;
-    }
-
-    let mut heap = BinaryHeap::new();
-    let mut dist: BTreeMap<(GridPoint, u8), f32> = BTreeMap::new();
-    let mut prev: BTreeMap<(GridPoint, u8), (GridPoint, u8)> = BTreeMap::new();
-
-    let start_key = (start, 0u8);
-    dist.insert(start_key, 0.0);
-    heap.push(HeapState {
-        cost: 0.0,
-        pos: start,
-        dir: 0,
-    });
-
-    let (min_x, min_y, max_x, max_y) = bounds;
-    let mut reached: Option<(GridPoint, u8)> = None;
-
-    while let Some(HeapState { cost: _, pos, dir }) = heap.pop() {
-        let cur_g = *dist.get(&(pos, dir)).unwrap_or(&f32::INFINITY);
-        if targets.contains(&pos) {
-            reached = Some((pos, dir));
-            break;
-        }
-
-        for (dx, dy, next_dir) in [(-1, 0, 1u8), (1, 0, 1u8), (0, -1, 2u8), (0, 1, 2u8)] {
-            let nb = GridPoint::new(pos.x + dx, pos.y + dy);
-            if nb.x < min_x || nb.x > max_x || nb.y < min_y || nb.y > max_y {
-                continue;
-            }
-            let e = canonical_unit_edge(pos, nb);
-            let cap = edge_capacity(e, net_id, policies, default_cap);
-            if cap == 0 {
-                continue;
-            }
-
-            if other_net_pins.contains(&nb) && !targets.contains(&nb) {
-                continue;
-            }
-
-            let already_mine = tree_edges.contains(&e);
-            let mut step_cost = if already_mine {
-                if discourage_reuse { 8.0 } else { 0.05 }
-            } else {
-                let u = *usage.get(&e).unwrap_or(&0);
-                let h = *hist_cost.get(&e).unwrap_or(&0.0);
-                let congestion = if u >= cap {
-                    25.0 + 15.0 * (u - cap + 1) as f32 + h
-                } else if u > 0 {
-                    0.6 * u as f32 + h * 0.25
-                } else {
-                    h * 0.1
-                };
-                1.0 + congestion
-            };
-
-            if dir != 0 && dir != next_dir {
-                step_cost += 1.4;
-            }
-
-            if !tree_verts.contains(&nb) && vertex_other_nets.get(&nb).copied().unwrap_or(0) > 0 {
-                step_cost += 4.5;
-            }
-
-            if targets.contains(&nb) && !already_mine {
-                let d = vert_deg.get(&nb).copied().unwrap_or(0);
-                if d >= 2 {
-                    step_cost += 1.1;
-                }
-            }
-
-            let new_g = cur_g + step_cost;
-            let key = (nb, next_dir);
-            if new_g + 1e-5 < *dist.get(&key).unwrap_or(&f32::INFINITY) {
-                dist.insert(key, new_g);
-                prev.insert(key, (pos, dir));
-                let h_rem = targets
-                    .iter()
-                    .map(|tv| ((nb.x - tv.x).abs() + (nb.y - tv.y).abs()) as f32)
-                    .fold(f32::INFINITY, f32::min);
-                heap.push(HeapState {
-                    cost: new_g + h_rem * 0.95,
-                    pos: nb,
-                    dir: next_dir,
-                });
-            }
-        }
-    }
-
-    if let Some(mut cur) = reached {
-        while let Some(&p) = prev.get(&cur) {
-            let e = canonical_unit_edge(cur.0, p.0);
-            tree_edges.insert(e);
-            tree_verts.insert(cur.0);
-            tree_verts.insert(p.0);
-            cur = p;
-        }
-    }
-}
-
-/// Route a single multi-pin net as a late-splitting heuristic rectilinear Steiner tree
-/// using A* against current congestion and historical costs.
-/// When the net has user-dragged waypoints, routes the nearest pin pair *through* the
-/// waypoint chain first so each waypoint is a clean pass-through vertex (never a dangling stub).
-#[allow(clippy::too_many_arguments)]
-fn route_single_net(
-    net: &Net,
-    pin_pts: &[GridPoint],
-    bounds: (i32, i32, i32, i32),
-    policies: &BTreeMap<(GridPoint, GridPoint), EdgePolicy>,
-    default_cap: usize,
-    other_net_pins: &BTreeSet<GridPoint>,
-    usage: &BTreeMap<(GridPoint, GridPoint), usize>,
-    hist_cost: &BTreeMap<(GridPoint, GridPoint), f32>,
-    vertex_other_nets: &BTreeMap<GridPoint, usize>,
-) -> BTreeSet<(GridPoint, GridPoint)> {
-    let mut tree_edges: BTreeSet<(GridPoint, GridPoint)> = BTreeSet::new();
-    let mut unique_pins: Vec<GridPoint> = Vec::new();
-    for &p in pin_pts {
-        if !unique_pins.contains(&p) {
-            unique_pins.push(p);
-        }
-    }
-    if unique_pins.len() < 2 && net.waypoints.is_empty() {
-        return tree_edges;
-    }
-
-    let mut tree_verts: BTreeSet<GridPoint> = BTreeSet::new();
-    let mut remaining: Vec<GridPoint> = Vec::new();
-
-    if !net.waypoints.is_empty() && unique_pins.len() >= 2 {
-        let wp_first = net.waypoints[0];
-        let wp_last = *net.waypoints.last().unwrap();
-        let first_idx = unique_pins
-            .iter()
-            .enumerate()
-            .min_by_key(|(_, p)| (p.x - wp_first.x).abs() + (p.y - wp_first.y).abs())
-            .map(|(i, _)| i)
-            .unwrap();
-        let last_idx = unique_pins
-            .iter()
-            .enumerate()
-            .filter(|&(i, _)| i != first_idx)
-            .min_by_key(|(_, p)| (p.x - wp_last.x).abs() + (p.y - wp_last.y).abs())
-            .map(|(i, _)| i)
-            .unwrap();
-
-        let mut chain: Vec<GridPoint> = Vec::with_capacity(net.waypoints.len() + 2);
-        chain.push(unique_pins[first_idx]);
-        for &wp in &net.waypoints {
-            if chain.last() != Some(&wp) {
-                chain.push(wp);
-            }
-        }
-        if chain.last() != Some(&unique_pins[last_idx]) {
-            chain.push(unique_pins[last_idx]);
-        }
-
-        tree_verts.insert(chain[0]);
-        for pair in chain.windows(2) {
-            let mut single_target = BTreeSet::new();
-            single_target.insert(pair[1]);
-            astar_connect(
-                &net.id,
-                pair[0],
-                &single_target,
-                bounds,
-                policies,
-                default_cap,
-                other_net_pins,
-                usage,
-                hist_cost,
-                vertex_other_nets,
-                &mut tree_edges,
-                &mut tree_verts,
-                true,
-            );
-        }
-
-        for (i, &p) in unique_pins.iter().enumerate() {
-            if i != first_idx && i != last_idx && !tree_verts.contains(&p) {
-                remaining.push(p);
-            }
-        }
-    } else {
-        tree_verts.insert(unique_pins[0]);
-        remaining.extend_from_slice(&unique_pins[1..]);
-    }
-
-    while !remaining.is_empty() {
-        let (best_idx, _) = remaining
-            .iter()
-            .enumerate()
-            .map(|(idx, p)| {
-                let d = tree_verts
-                    .iter()
-                    .map(|tv| (p.x - tv.x).abs() + (p.y - tv.y).abs())
-                    .min()
-                    .unwrap_or(0);
-                (idx, d)
-            })
-            .min_by_key(|&(_, d)| d)
-            .unwrap();
-        let target = remaining.remove(best_idx);
-        let snap_targets = tree_verts.clone();
-        astar_connect(
-            &net.id,
-            target,
-            &snap_targets,
-            bounds,
-            policies,
-            default_cap,
-            other_net_pins,
-            usage,
-            hist_cost,
-            vertex_other_nets,
-            &mut tree_edges,
-            &mut tree_verts,
-            false,
-        );
-    }
-
-    tree_edges
-}
-
-/// Route all unpinned nets of `schem` while keeping pinned nets locked, assign parallel track
-/// offsets, compute junction dots, crossings, and bus markers.
+/// Route all nets of `schem` (whole, or per part when cut) with the default [`WireRouter`], then
+/// assign parallel track offsets and compute stubs, label anchors, junction dots, crossings and
+/// bus markers.
 pub fn route_schematic(schem: &Schematic) -> RoutedSchematic {
     // Map every component pin to its owning net (used for conditional MOSFET gate pass-through!)
     let mut pin_to_net: BTreeMap<(String, String), String> = BTreeMap::new();
@@ -501,123 +286,84 @@ pub fn route_schematic(schem: &Schematic) -> RoutedSchematic {
         max_gx = 10;
         max_gy = 10;
     }
-    let bounds = (min_gx - 2, min_gy - 2, max_gx + 2, max_gy + 2);
+    // One more cell on a side where an edge input port's pentagon pushes its label outward.
+    let extra = |side: crate::ir::PortSide| {
+        i32::from(schem.components.iter().any(|c| {
+            c.port_side == side && crate::symbols::port_symbol_reach(c, &schem.options) > 0.0
+        }))
+    };
+    let bounds = (
+        min_gx - 2 - extra(crate::ir::PortSide::Left),
+        min_gy - 2 - extra(crate::ir::PortSide::Top),
+        max_gx + 2 + extra(crate::ir::PortSide::Right),
+        max_gy + 2 + extra(crate::ir::PortSide::Bottom),
+    );
 
-    let policies = build_edge_policies(&schem.components, &pin_to_net);
+    let mut policies = build_edge_policies(&schem.components, &pin_to_net);
+    crate::symbols::port_entry_policies(&schem.components, &schem.options, &mut policies);
     let default_cap = schem.options.default_channel_cap.max(1);
 
-    // Collect all pin coordinates per net for exclusion
-    let mut all_pins_by_net: BTreeMap<String, BTreeSet<GridPoint>> = BTreeMap::new();
-    for (nid, pts) in &net_pin_pts {
-        all_pins_by_net.insert(nid.clone(), pts.iter().copied().collect());
-    }
-
-    // Current routed unit edges per net
-    let mut net_edges: BTreeMap<String, BTreeSet<(GridPoint, GridPoint)>> = BTreeMap::new();
-    let mut pinned_usage: BTreeMap<(GridPoint, GridPoint), usize> = BTreeMap::new();
-
+    // One routing task per drawn part of each net.
+    let fragments: BTreeMap<String, Vec<Fragment>> = schem
+        .nets
+        .iter()
+        .map(|n| (n.id.clone(), net_fragments(schem, n)))
+        .collect();
+    let mut tasks = Vec::new();
     for net in &schem.nets {
         if let Some(pinned) = &net.pinned_route {
-            let edges = route_to_unit_edges(pinned);
-            for &e in &edges {
-                *pinned_usage.entry(e).or_default() += 1;
+            tasks.push(RouteTask {
+                id: net.id.clone(),
+                net_id: net.id.clone(),
+                terminals: net_pin_pts[&net.id].clone(),
+                waypoints: Vec::new(),
+                fixed: Some(route_to_unit_edges(pinned)),
+            });
+            continue;
+        }
+        let frags = &fragments[&net.id];
+        for (k, f) in frags.iter().enumerate() {
+            let mut terminals: Vec<GridPoint> = Vec::new();
+            for pr in &f.pins {
+                if let Some(pt) = schem
+                    .component(&pr.comp)
+                    .and_then(|c| pin_grid_pos(c, &pr.pin))
+                    && !terminals.contains(&pt)
+                {
+                    terminals.push(pt);
+                }
             }
-            net_edges.insert(net.id.clone(), edges);
+            let whole = frags.len() == 1;
+            if terminals.len() < 2 && !(whole && !net.waypoints.is_empty()) {
+                continue;
+            }
+            tasks.push(RouteTask {
+                id: fragment_task_id(&net.id, k, frags.len()),
+                net_id: net.id.clone(),
+                terminals,
+                waypoints: if whole {
+                    net.waypoints.clone()
+                } else {
+                    Vec::new()
+                },
+                fixed: None,
+            });
         }
     }
-
-    // Negotiated-congestion iterative routing for unpinned nets
-    let mut hist_cost: BTreeMap<(GridPoint, GridPoint), f32> = BTreeMap::new();
-    let mut overflow_edges = 0usize;
-
-    for iter in 0..10 {
-        let mut usage = pinned_usage.clone();
-        let mut vertex_nets: BTreeMap<GridPoint, usize> = BTreeMap::new();
-
-        // Populate usage from previous iteration for unpinned nets (for iter > 0)
-        for net in &schem.nets {
-            if net.pinned_route.is_some()
-                && let Some(es) = net_edges.get(&net.id)
-            {
-                let mut vs = BTreeSet::new();
-                for &(a, b) in es {
-                    vs.insert(a);
-                    vs.insert(b);
-                }
-                for v in vs {
-                    *vertex_nets.entry(v).or_default() += 1;
-                }
-            }
-        }
-
-        // Route shorter nets first in iter 0, then all unpinned nets in subsequent passes
-        let mut unpinned_indices: Vec<usize> = schem
-            .nets
-            .iter()
-            .enumerate()
-            .filter(|(_, n)| n.pinned_route.is_none())
-            .map(|(i, _)| i)
-            .collect();
-        unpinned_indices.sort_by_key(|&i| {
-            let pts = &net_pin_pts[&schem.nets[i].id];
-            if pts.len() < 2 {
-                return 0;
-            }
-            let x0 = pts.iter().map(|p| p.x).min().unwrap();
-            let x1 = pts.iter().map(|p| p.x).max().unwrap();
-            let y0 = pts.iter().map(|p| p.y).min().unwrap();
-            let y1 = pts.iter().map(|p| p.y).max().unwrap();
-            (x1 - x0) + (y1 - y0)
-        });
-
-        for &idx in &unpinned_indices {
-            let net = &schem.nets[idx];
-            let pts = net_pin_pts.get(&net.id).cloned().unwrap_or_default();
-            let mut other_pins = BTreeSet::new();
-            for (oid, oset) in &all_pins_by_net {
-                if oid != &net.id {
-                    other_pins.extend(oset.iter().copied());
-                }
-            }
-            let edges = route_single_net(
-                net,
-                &pts,
-                bounds,
-                &policies,
-                default_cap,
-                &other_pins,
-                &usage,
-                &hist_cost,
-                &vertex_nets,
-            );
-            let mut vs = BTreeSet::new();
-            for &e in &edges {
-                *usage.entry(e).or_default() += 1;
-                vs.insert(e.0);
-                vs.insert(e.1);
-            }
-            for v in vs {
-                *vertex_nets.entry(v).or_default() += 1;
-            }
-            net_edges.insert(net.id.clone(), edges);
-        }
-
-        // Check channel capacity overflows
-        overflow_edges = 0;
-        for (&edge, &u) in &usage {
-            let cap = match policies.get(&edge) {
-                Some(EdgePolicy::Blocked) => 0,
-                Some(EdgePolicy::ConditionalNet(_)) => 1,
-                Some(EdgePolicy::Open(c)) => *c,
-                None => default_cap,
-            };
-            if u > cap {
-                overflow_edges += 1;
-                *hist_cost.entry(edge).or_default() += 6.0 * (u - cap) as f32;
-            }
-        }
-        if overflow_edges == 0 && iter >= 1 {
-            break;
+    let solution = default_router().route(&RoutingProblem {
+        bounds,
+        policies: &policies,
+        default_cap,
+        tasks: tasks.clone(),
+    });
+    let overflow_edges = solution.overflow_edges;
+    let mut net_edges: BTreeMap<String, BTreeSet<(GridPoint, GridPoint)>> = BTreeMap::new();
+    for t in &tasks {
+        if let Some(es) = solution.edges.get(&t.id) {
+            net_edges
+                .entry(t.net_id.clone())
+                .or_default()
+                .extend(es.iter().copied());
         }
     }
 
@@ -636,8 +382,8 @@ pub fn route_schematic(schem: &Schematic) -> RoutedSchematic {
 
     let cell_px = schem.options.cell_px;
     let pitch = schem.options.track_pitch_px;
-    let ox = -(min_gx - 2) as f32 * cell_px;
-    let oy = -(min_gy - 2) as f32 * cell_px;
+    let ox = -bounds.0 as f32 * cell_px;
+    let oy = -bounds.1 as f32 * cell_px;
     let to_px = |p: GridPoint| (ox + p.x as f32 * cell_px, oy + p.y as f32 * cell_px);
 
     let mut routed_nets = Vec::with_capacity(schem.nets.len());
@@ -797,6 +543,48 @@ pub fn route_schematic(schem: &Schematic) -> RoutedSchematic {
                 }
             }
         }
+        // Labelled parts of cut / virtual nets: a single device pin gets a short outward stub with
+        // the label at its end; a wired part carries the label on its longest straight run.
+        let mut labels = Vec::new();
+        let frags = &fragments[&net.id];
+        for (k, f) in frags.iter().enumerate().filter(|(_, f)| f.labelled) {
+            let task_edges = solution
+                .edges
+                .get(&fragment_task_id(&net.id, k, frags.len()))
+                .filter(|es| !es.is_empty());
+            if let Some(es) = task_edges {
+                if let Some((x, y, dir)) = longest_run_anchor(es, &to_px) {
+                    labels.push(NetLabelAnchor { x, y, dir });
+                }
+                continue;
+            }
+            let Some(pr) = f.pins.first() else { continue };
+            let Some(comp) = schem.component(&pr.comp) else {
+                continue;
+            };
+            let (cx, cy) = to_px(component_center_grid(comp));
+            if let Some((a, b)) = crate::symbols::pin_stub_world(
+                comp,
+                &pr.pin,
+                cx,
+                cy,
+                cell_px,
+                NET_LABEL_STUB_CELLS * cell_px,
+            ) {
+                segments_px.push(WireSegmentPx {
+                    x1: a.0,
+                    y1: a.1,
+                    x2: b.0,
+                    y2: b.1,
+                    is_horizontal: (a.1 - b.1).abs() < 0.5,
+                });
+                labels.push(NetLabelAnchor {
+                    x: b.0,
+                    y: b.1,
+                    dir: [(b.0 - a.0).signum(), (b.1 - a.1).signum()],
+                });
+            }
+        }
         segments_px = coalesce_collinear_segments(segments_px);
 
         // Junction dots: any vertex where THIS net has degree >= 3
@@ -858,6 +646,8 @@ pub fn route_schematic(schem: &Schematic) -> RoutedSchematic {
             junctions_px,
             waypoints_px,
             bus_marker,
+            labels,
+            parts: frags.len(),
         });
     }
 

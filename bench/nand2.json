@@ -1,0 +1,102 @@
+{
+ "name": "CMOS NAND2",
+ "slug": "nand2",
+ "components": [
+  {
+   "id": "VDD",
+   "kind": "vdd"
+  },
+  {
+   "id": "GND",
+   "kind": "gnd"
+  },
+  {
+   "id": "Mpa",
+   "kind": "pmos",
+   "gx": 2,
+   "gy": 2
+  },
+  {
+   "id": "Mpb",
+   "kind": "pmos",
+   "gx": 6,
+   "gy": 2
+  },
+  {
+   "id": "Mna",
+   "kind": "nmos",
+   "gx": 6,
+   "gy": 5
+  },
+  {
+   "id": "Mnb",
+   "kind": "nmos",
+   "gx": 6,
+   "gy": 8
+  },
+  {
+   "id": "A",
+   "kind": "port",
+   "dir": "input"
+  },
+  {
+   "id": "B",
+   "kind": "port",
+   "dir": "input"
+  },
+  {
+   "id": "Y",
+   "kind": "port",
+   "dir": "output"
+  }
+ ],
+ "nets": [
+  {
+   "name": "vdd",
+   "pins": [
+    "VDD.p",
+    "Mpa.s",
+    "Mpb.s"
+   ]
+  },
+  {
+   "name": "gnd",
+   "pins": [
+    "GND.p",
+    "Mnb.s"
+   ]
+  },
+  {
+   "name": "a",
+   "pins": [
+    "A.p",
+    "Mpa.g",
+    "Mna.g"
+   ]
+  },
+  {
+   "name": "b",
+   "pins": [
+    "B.p",
+    "Mpb.g",
+    "Mnb.g"
+   ]
+  },
+  {
+   "name": "y",
+   "pins": [
+    "Mpa.d",
+    "Mpb.d",
+    "Mna.d",
+    "Y.p"
+   ]
+  },
+  {
+   "name": "m",
+   "pins": [
+    "Mna.s",
+    "Mnb.d"
+   ]
+  }
+ ]
+}

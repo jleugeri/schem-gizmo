@@ -47,7 +47,8 @@ fn any_overlap(schem: &Schematic, skip_idx: usize, x: i32, y: i32) -> bool {
             continue;
         }
         let (w, h) = c.footprint();
-        if w > 0 && h > 0 && rects_overlap((x, y, sw, sh), (c.gx, c.gy, w, h)) {
+        // Side by side, bodies keep one free column between them; stacked ones may touch.
+        if w > 0 && h > 0 && rects_overlap((x, y, sw + 1, sh), (c.gx, c.gy, w + 1, h)) {
             return true;
         }
     }
@@ -87,6 +88,11 @@ fn is_output_pin(kind: ComponentKind, pin: &str) -> bool {
 pub fn infer_port_side(schem: &Schematic, port: &Component) -> PortSide {
     if port.port_side != PortSide::Free {
         return port.port_side;
+    }
+    match port.port_dir {
+        crate::ir::PortDir::Input => return PortSide::Left,
+        crate::ir::PortDir::Output => return PortSide::Right,
+        crate::ir::PortDir::None => {}
     }
     let Some(net) = schem.net_for_pin(&port.id, "p") else {
         return PortSide::Free;
@@ -172,6 +178,9 @@ pub fn localize_supplies(schem: &mut Schematic, only: &BTreeSet<String>) {
                 bus: None,
                 waypoints: Vec::new(),
                 pinned_route: None,
+                label_only: false,
+                draw: Default::default(),
+                cuts: Vec::new(),
             });
         }
     }
@@ -402,14 +411,21 @@ fn snap_supplies_and_ports_holding(schem: &mut Schematic, held: &BTreeSet<String
 }
 
 /// Evaluate placement quality: wirelength (HPWL) + estimated net crossings + compactness.
-fn placement_cost(schem: &Schematic) -> f32 {
+fn placement_cost(schem: &Schematic, topo: &Topo) -> f32 {
+    let w = &schem.options.place_weights;
     let mut hpwl = 0.0f32;
     let mut net_boxes: Vec<(i32, i32, i32, i32)> = Vec::new();
 
-    for net in &schem.nets {
+    let parts: Vec<Vec<crate::ir::PinRef>> = schem
+        .nets
+        .iter()
+        .flat_map(|n| crate::routing::fragments::net_fragments(schem, n))
+        .map(|f| f.pins)
+        .collect();
+    for pins in &parts {
         let mut xs = Vec::new();
         let mut ys = Vec::new();
-        for pr in &net.pins {
+        for pr in pins {
             if let Some(c) = schem.component(&pr.comp)
                 && let Some(pt) = pin_grid_pos(c, &pr.pin)
             {
@@ -459,9 +475,9 @@ fn placement_cost(schem: &Schematic) -> f32 {
         }
         for &(px, py) in &pmos_pos {
             for &(nx, ny) in &nmos_pos {
-                stack_penalty += (px - nx).abs() as f32 * 2.5;
+                stack_penalty += (px - nx).abs() as f32 * w.drain_align;
                 if py + 2 > ny {
-                    stack_penalty += 12.0; // PMOS should sit above NMOS
+                    stack_penalty += w.pmos_above; // PMOS should sit above NMOS
                 }
             }
         }
@@ -490,7 +506,7 @@ fn placement_cost(schem: &Schematic) -> f32 {
         if ends.len() == 2 {
             let dx = (ends[0].x - ends[1].x).abs() as f32;
             let dy = (ends[0].y - ends[1].y).abs() as f32;
-            stack_penalty += dx * 3.0 + (dy - 1.0).max(0.0) * 1.5;
+            stack_penalty += dx * w.series_dx + (dy - 1.0).max(0.0) * w.series_dy;
         }
     }
 
@@ -514,7 +530,203 @@ fn placement_cost(schem: &Schematic) -> f32 {
         0.0
     };
 
-    hpwl * 1.4 + cross_est * 9.0 + stack_penalty + area * 0.08
+    hpwl * w.wirelength
+        + cross_est * w.crossing
+        + stack_penalty
+        + area * w.area
+        + topo.cost(schem)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PairKind {
+    /// Shared gate and source, one device diode-connected: gates should face each other.
+    Mirror,
+    /// Shared (non-supply) source, different gates: gates face outward.
+    Diff,
+    /// Shared source and drain, different gates (NAND pull-up, NOR pull-down): side by side, same
+    /// orientation.
+    Parallel,
+}
+
+/// Matched-device structure found once per placement run (indices into `schem.components`).
+#[derive(Clone, Debug, Default)]
+struct Topo {
+    pairs: Vec<(usize, usize, PairKind)>,
+    /// Stacked pairs: `(p, q, a_links_to_left)` where device `pairs[p].0` shares a channel net with
+    /// device `pairs[q].0` (so they belong on the same side).
+    links: Vec<(usize, usize)>,
+    /// `(device, pair)`: device whose drain feeds a differential pair's common source.
+    tails: Vec<(usize, usize)>,
+    /// Devices tied to VDD (belong in the top row) and to ground (bottom row).
+    top: Vec<usize>,
+    bottom: Vec<usize>,
+    /// `(comp, pin, net key)` of every device pin, for the pin-clash check.
+    pins: Vec<(usize, String, Option<String>)>,
+}
+
+fn pin_net_key(schem: &Schematic, comp: &str, pin: &str) -> Option<String> {
+    let net = schem.net_for_pin(comp, pin)?;
+    for pr in &net.pins {
+        if let Some(c) = schem.component(&pr.comp) {
+            match c.kind {
+                ComponentKind::Vdd => return Some("<vdd>".into()),
+                ComponentKind::Gnd => return Some("<gnd>".into()),
+                _ => {}
+            }
+        }
+    }
+    Some(net.id.clone())
+}
+
+impl Topo {
+    fn find(schem: &Schematic) -> Topo {
+        let mos: Vec<usize> = (0..schem.components.len())
+            .filter(|&i| schem.components[i].kind.is_mos())
+            .collect();
+        let key = |i: usize, pin: &str| pin_net_key(schem, &schem.components[i].id, pin);
+        let is_p = |i: usize| {
+            matches!(
+                schem.components[i].kind,
+                ComponentKind::Pmos | ComponentKind::Pmos4
+            )
+        };
+        let mut topo = Topo::default();
+        for (n, &a) in mos.iter().enumerate() {
+            for &b in &mos[n + 1..] {
+                if is_p(a) != is_p(b) {
+                    continue;
+                }
+                let (ga, gb) = (key(a, "g"), key(b, "g"));
+                let (sa, sb) = (key(a, "s"), key(b, "s"));
+                let (da, db) = (key(a, "d"), key(b, "d"));
+                if sa.is_none() || sa != sb {
+                    continue;
+                }
+                if da == db {
+                    if da.is_some() && ga != gb {
+                        topo.pairs.push((a, b, PairKind::Parallel));
+                    }
+                    continue;
+                }
+                let diode = |i: usize, g: &Option<String>| g.is_some() && *g == key(i, "d");
+                if ga.is_some() && ga == gb && (diode(a, &ga) || diode(b, &gb)) {
+                    topo.pairs.push((a, b, PairKind::Mirror));
+                } else if ga != gb && !sa.as_deref().unwrap_or("").starts_with('<') {
+                    topo.pairs.push((a, b, PairKind::Diff));
+                }
+            }
+        }
+        // Stacked pairs share channel nets device by device.
+        let chan = |i: usize| [key(i, "d"), key(i, "s")];
+        let shares = |i: usize, j: usize| {
+            chan(i)
+                .iter()
+                .flatten()
+                .any(|k| !k.starts_with('<') && chan(j).iter().flatten().any(|q| q == k))
+        };
+        for p in 0..topo.pairs.len() {
+            for q in p + 1..topo.pairs.len() {
+                let (a, b, _) = topo.pairs[p];
+                let (c, d, _) = topo.pairs[q];
+                if (shares(a, c) && shares(b, d)) || (shares(a, d) && shares(b, c)) {
+                    let (c, d) = if shares(a, c) { (c, d) } else { (d, c) };
+                    topo.pairs[q] = (c, d, topo.pairs[q].2);
+                    topo.links.push((p, q));
+                }
+            }
+        }
+        for (i, c) in schem.components.iter().enumerate() {
+            if c.footprint().0 == 0 {
+                continue;
+            }
+            let pins = crate::symbols::all_component_pins(c);
+            let keys: Vec<Option<String>> = pins.iter().map(|(p, _)| key(i, p)).collect();
+            let on = |k: &str| keys.iter().any(|x| x.as_deref() == Some(k));
+            match (on("<vdd>"), on("<gnd>")) {
+                (true, false) => topo.top.push(i),
+                (false, true) => topo.bottom.push(i),
+                _ => {}
+            }
+            for ((p, _), k) in pins.into_iter().zip(keys) {
+                topo.pins.push((i, p, k));
+            }
+        }
+        for (p, &(a, b, kind)) in topo.pairs.iter().enumerate() {
+            if kind != PairKind::Diff {
+                continue;
+            }
+            let src = key(a, "s");
+            for &t in &mos {
+                if t != a && t != b && key(t, "d") == src {
+                    topo.tails.push((t, p));
+                }
+            }
+        }
+        topo
+    }
+
+    fn cost(&self, schem: &Schematic) -> f32 {
+        let w = &schem.options.place_weights;
+        let c = &schem.components;
+        let chan_x = |i: usize| c[i].gx as f32 + 1.0;
+        let axis = |p: usize| {
+            let (a, b, _) = self.pairs[p];
+            (chan_x(a) + chan_x(b)) * 0.5
+        };
+        let mut cost = 0.0;
+        for &(a, b, kind) in &self.pairs {
+            cost += (c[a].gy - c[b].gy).abs() as f32 * w.pair_row;
+            cost += ((c[a].gx - c[b].gx).abs() - 3).abs() as f32 * w.pair_gap;
+            let (l, r) = if c[a].gx <= c[b].gx { (a, b) } else { (b, a) };
+            let wrong = match kind {
+                PairKind::Mirror => u8::from(!c[l].flip) + u8::from(c[r].flip),
+                PairKind::Diff => u8::from(c[l].flip) + u8::from(!c[r].flip),
+                PairKind::Parallel => u8::from(c[l].flip != c[r].flip),
+            };
+            cost += wrong as f32 * w.pair_orient;
+        }
+        for &(p, q) in &self.links {
+            cost += (axis(p) - axis(q)).abs() * w.pair_axis;
+            let (a, b, _) = self.pairs[p];
+            let (cq, dq, _) = self.pairs[q];
+            if (c[a].gx < c[b].gx) != (c[cq].gx < c[dq].gx) {
+                cost += w.pair_cross;
+            }
+        }
+        for &(t, p) in &self.tails {
+            cost += (chan_x(t) - axis(p)).abs() * w.tail_center;
+        }
+        // Supply rails: VDD-tied parts share the top row, ground-tied parts the bottom row.
+        if let Some(top) = self.top.iter().map(|&i| c[i].gy).min() {
+            cost += self
+                .top
+                .iter()
+                .map(|&i| (c[i].gy - top) as f32)
+                .sum::<f32>()
+                * w.supply_row;
+        }
+        if let Some(bot) = self.bottom.iter().map(|&i| c[i].gy + c[i].footprint().1).max() {
+            cost += self
+                .bottom
+                .iter()
+                .map(|&i| (bot - c[i].gy - c[i].footprint().1) as f32)
+                .sum::<f32>()
+                * w.supply_row;
+        }
+        // Pins of different nets on one point look connected.
+        let mut at: BTreeMap<(i32, i32), &Option<String>> = BTreeMap::new();
+        for (i, pin, k) in &self.pins {
+            if let Some(pt) = pin_grid_pos(&c[*i], pin) {
+                match at.get(&(pt.x, pt.y)) {
+                    Some(other) if k.is_none() || *other != k => cost += w.pin_clash,
+                    _ => {
+                        at.insert((pt.x, pt.y), k);
+                    }
+                }
+            }
+        }
+        cost
+    }
 }
 
 /// Automatically place components on the staggered `2×2` grid based on circuit topology,
@@ -526,6 +738,24 @@ pub fn auto_place(schem: &mut Schematic) {
 /// Like [`auto_place`], but additionally keeps every component whose id is in `hold`
 /// (as well as every `locked` component) exactly where it is.
 pub fn auto_place_holding(schem: &mut Schematic, hold: &BTreeSet<String>) {
+    // Earlier cuts were chosen for the old placement.
+    for n in schem.nets.iter_mut() {
+        n.cuts.clear();
+    }
+    place_parts(schem, hold);
+    let held: BTreeSet<String> = schem
+        .components
+        .iter()
+        .filter(|c| c.locked || hold.contains(&c.id))
+        .map(|c| c.id.clone())
+        .collect();
+    straighten_ports(schem, &held);
+    if schem.options.cut_weights.auto_cut {
+        crate::routing::cuts::optimize_cuts(schem);
+    }
+}
+
+fn place_parts(schem: &mut Schematic, hold: &BTreeSet<String>) {
     let held: BTreeSet<String> = schem
         .components
         .iter()
@@ -652,7 +882,8 @@ pub fn auto_place_holding(schem: &mut Schematic, hold: &BTreeSet<String>) {
 
     if !movable.is_empty() && (movable.len() >= 2 || !held.is_empty()) {
         let mut rng = Lcg(0xC0DE_5C4E_1234_5678);
-        let mut cur_cost = placement_cost(schem);
+        let topo = Topo::find(schem);
+        let mut cur_cost = placement_cost(schem, &topo);
         let mut best_state: Vec<(i32, i32, u8, bool)> = schem
             .components
             .iter()
@@ -683,13 +914,10 @@ pub fn auto_place_holding(schem: &mut Schematic, hold: &BTreeSet<String>) {
                 schem.components[idx].gx = nx;
                 schem.components[idx].gy = ny;
             } else if move_kind < 9 {
-                // Horizontal mirror (helps current mirrors, differential pairs, gates, BJTs)
+                // Horizontal mirror (current mirrors, differential pairs, BJTs). Logic gates and
+                // amplifiers keep signal flow left to right.
                 let k = schem.components[idx].kind;
-                if k.is_mos()
-                    || k.is_bjt()
-                    || k.is_digital()
-                    || matches!(k, ComponentKind::OpAmp | ComponentKind::DiffOpAmp)
-                {
+                if k.is_mos() || k.is_bjt() {
                     schem.components[idx].flip = !old_flip;
                 } else {
                     continue;
@@ -729,7 +957,7 @@ pub fn auto_place_holding(schem: &mut Schematic, hold: &BTreeSet<String>) {
             }
 
             snap_supplies_and_ports_holding(schem, &held);
-            let next_cost = placement_cost(schem);
+            let next_cost = placement_cost(schem, &topo);
             let delta = next_cost - cur_cost;
             if delta <= 0.0 || rng.next_f32() < (-delta / temp).exp() {
                 cur_cost = next_cost;
@@ -779,4 +1007,111 @@ pub fn auto_place_holding(schem: &mut Schematic, hold: &BTreeSet<String>) {
         c.gx += sx;
         c.gy += sy;
     }
+}
+
+
+/// Slide ports along their side so the wire to the nearest device pin on their net runs straight
+/// (no bend), where the new spot is free and the straight run crosses no other part. Ports in
+/// `held` or locked stay. Returns how many ports moved.
+pub fn straighten_ports(schem: &mut Schematic, held: &BTreeSet<String>) -> usize {
+    use crate::ir::GridPoint;
+    use crate::symbols::all_component_pins;
+    const MAX_SHIFT: i32 = 8;
+    let mut moved = 0;
+    let ports: Vec<usize> = (0..schem.components.len())
+        .filter(|&i| {
+            let c = &schem.components[i];
+            c.kind.is_port() && !c.locked && !held.contains(&c.id)
+        })
+        .collect();
+    for i in ports {
+        let port = schem.components[i].clone();
+        let side = infer_port_side(schem, &port);
+        // `vertical`: the port sits on the top/bottom edge, so its wire runs vertically.
+        let vertical = matches!(side, PortSide::Top | PortSide::Bottom);
+        // Axis along the wire (a) and across it (b).
+        let ab = |p: GridPoint| if vertical { (p.y, p.x) } else { (p.x, p.y) };
+        let Some(net) = schem.net_for_pin(&port.id, "p").cloned() else {
+            continue;
+        };
+        if net.draw_mode() == crate::ir::NetDraw::Virtual || !net.waypoints.is_empty() {
+            continue;
+        }
+        let (pa, pb) = ab(GridPoint::new(port.gx, port.gy));
+        let mut targets: Vec<(String, GridPoint)> = Vec::new();
+        for pr in &net.pins {
+            let Some(c) = schem.component(&pr.comp) else {
+                continue;
+            };
+            if c.id == port.id || c.kind.is_port() || c.kind.is_supply() {
+                continue;
+            }
+            if let Some((_, p)) = all_component_pins(c).into_iter().find(|(n, _)| *n == pr.pin) {
+                targets.push((c.id.clone(), p));
+            }
+        }
+        if targets.iter().any(|(_, t)| ab(*t).1 == pb) {
+            continue; // already straight
+        }
+        targets.sort_by_key(|(_, t)| {
+            let (ta, tb) = ab(*t);
+            (ta - pa).abs() + (tb - pb).abs()
+        });
+        // The wire must leave the port towards the circuit.
+        let inward = match side {
+            PortSide::Right | PortSide::Bottom => -1,
+            _ => 1,
+        };
+        let ok = |nb: i32, ta: i32| -> bool {
+            if (ta - pa).signum() != inward || (nb - pb).abs() > MAX_SHIFT {
+                return false;
+            }
+            let (lo, hi) = (pa.min(ta), pa.max(ta));
+            for c in &schem.components {
+                if c.id == port.id {
+                    continue;
+                }
+                // Other ports keep a row free between their labels.
+                if c.kind.is_port() {
+                    let (ca, cb) = ab(GridPoint::new(c.gx, c.gy));
+                    if ca == pa && (cb - nb).abs() < 2 {
+                        return false;
+                    }
+                }
+                let (w, h) = c.footprint();
+                if w > 0 && h > 0 {
+                    let (a0, b0, a1, b1) = if vertical {
+                        (c.gy, c.gx, c.gy + h, c.gx + w)
+                    } else {
+                        (c.gx, c.gy, c.gx + w, c.gy + h)
+                    };
+                    // Body on the port's spot, or across the straight run.
+                    if (pa >= a0 && pa <= a1 && nb >= b0 && nb <= b1)
+                        || (nb >= b0 && nb <= b1 && a0 < hi && a1 > lo)
+                    {
+                        return false;
+                    }
+                }
+                // Any other pin on the run (or on the port's new spot) would look connected.
+                for (_, p) in all_component_pins(c) {
+                    let (qa, qb) = ab(p);
+                    if qb == nb && qa >= lo && qa <= hi && qa != ta {
+                        return false;
+                    }
+                }
+            }
+            true
+        };
+        let pick = targets.iter().map(|(_, t)| ab(*t)).find(|&(ta, tb)| ok(tb, ta));
+        if let Some((_, nb)) = pick {
+            let c = &mut schem.components[i];
+            if vertical {
+                c.gx = nb;
+            } else {
+                c.gy = nb;
+            }
+            moved += 1;
+        }
+    }
+    moved
 }

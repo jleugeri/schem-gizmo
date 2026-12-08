@@ -1,9 +1,12 @@
 pub mod api;
+pub mod bench;
 pub mod grid;
+pub mod inspect;
 pub mod ir;
 pub mod lint;
 pub mod placer;
 pub mod router;
+pub mod routing;
 pub mod spice;
 pub mod state;
 pub mod svg_emit;
@@ -18,8 +21,9 @@ pub use api::{
 };
 pub use grid::{PixelOccupancyGrid, is_footprint_free, nearest_legal_pos};
 pub use ir::{
-    BlockPin, BusSpec, Component, ComponentKind, CrossingStyle, GridPoint, GridSegment, Net,
-    NetRoute, PinRef, PortSide, Probe, ProbeKind, RenderOptions, Schematic,
+    BlockPin, BusSpec, Component, ComponentKind, CrossingStyle, CutWeights, GridPoint, GridSegment,
+    Net, NetDraw, NetRoute, PinRef, PlaceWeights, PortDir, PortSide, Probe, ProbeKind,
+    RenderOptions, Schematic,
 };
 pub use lint::{LayoutIssue, check_layout};
 pub use placer::{
@@ -73,9 +77,9 @@ mod tests {
     }
 
     #[test]
-    fn enforces_mosfet_no_vertical_wire_and_conditional_gate_horizontal_passthrough() {
+    fn no_wire_crosses_a_mosfet_body() {
         // Place Mp at (4, 2) -> center is (5, 3), gate pin is (4, 3).
-        // Route net `g_net` from (2, 3) to (7, 3) AND connected to Mp.g -> allowed to cross horizontally!
+        // Route net `g_net` from (2, 3) to (7, 3), also on Mp.g -> must still go around the body.
         // Route unrelated vertical net `v_net` from (5, 0) to (5, 6) -> MUST route around Mp, never through (5, 3)!
         let mut schem = Schematic {
             name: "Capacity Test".into(),
@@ -91,6 +95,7 @@ mod tests {
                     label_tex: "M_p".into(),
                     label_offset: None,
                     port_side: PortSide::Free,
+                    port_dir: Default::default(),
                     params: Default::default(),
                     block_pins: Vec::new(),
                     locked: false,
@@ -105,6 +110,7 @@ mod tests {
                     label_tex: "L".into(),
                     label_offset: None,
                     port_side: PortSide::Free,
+                    port_dir: Default::default(),
                     params: Default::default(),
                     block_pins: Vec::new(),
                     locked: false,
@@ -119,6 +125,7 @@ mod tests {
                     label_tex: "R".into(),
                     label_offset: None,
                     port_side: PortSide::Free,
+                    port_dir: Default::default(),
                     params: Default::default(),
                     block_pins: Vec::new(),
                     locked: false,
@@ -133,6 +140,7 @@ mod tests {
                     label_tex: "T".into(),
                     label_offset: None,
                     port_side: PortSide::Free,
+                    port_dir: Default::default(),
                     params: Default::default(),
                     block_pins: Vec::new(),
                     locked: false,
@@ -147,6 +155,7 @@ mod tests {
                     label_tex: "B".into(),
                     label_offset: None,
                     port_side: PortSide::Free,
+                    port_dir: Default::default(),
                     params: Default::default(),
                     block_pins: Vec::new(),
                     locked: false,
@@ -165,6 +174,9 @@ mod tests {
                     bus: None,
                     waypoints: Vec::new(),
                     pinned_route: None,
+                    label_only: false,
+                    draw: Default::default(),
+                    cuts: Vec::new(),
                 },
                 Net {
                     id: "v_net".into(),
@@ -174,6 +186,9 @@ mod tests {
                     bus: None,
                     waypoints: Vec::new(),
                     pinned_route: None,
+                    label_only: false,
+                    draw: Default::default(),
+                    cuts: Vec::new(),
                 },
             ],
             probes: Vec::new(),
@@ -200,7 +215,7 @@ mod tests {
             "Vertical wire must not pass vertically through MOSFET body"
         );
 
-        // Gate net IS allowed to cross horizontally through (4,3)-(5,3)-(6,3)
+        // The gate net goes around too.
         let g_edges = route_to_unit_edges(
             &routed
                 .nets
@@ -210,10 +225,8 @@ mod tests {
                 .route,
         );
         assert!(
-            g_edges
-                .iter()
-                .any(|&(a, b)| (a == center || b == center) && a.y == b.y),
-            "Gate net should be allowed to pass horizontally across its MOSFET gate row"
+            !g_edges.iter().any(|&(a, b)| a == center || b == center),
+            "Not even the gate's own net may cross the MOSFET body"
         );
 
         // Toggle Hop mode and confirm hop arc path is emitted when crossing occurs
@@ -422,6 +435,7 @@ mod tests {
                     label_tex: "V_1".into(),
                     label_offset: None,
                     port_side: PortSide::Free,
+                    port_dir: Default::default(),
                     params: Default::default(),
                     block_pins: Vec::new(),
                     locked: false,
@@ -436,6 +450,7 @@ mod tests {
                     label_tex: "I_1".into(),
                     label_offset: None,
                     port_side: PortSide::Free,
+                    port_dir: Default::default(),
                     params: Default::default(),
                     block_pins: Vec::new(),
                     locked: false,
@@ -450,6 +465,7 @@ mod tests {
                     label_tex: "C_1".into(),
                     label_offset: None,
                     port_side: PortSide::Free,
+                    port_dir: Default::default(),
                     params: Default::default(),
                     block_pins: Vec::new(),
                     locked: false,
@@ -464,6 +480,7 @@ mod tests {
                     label_tex: "U_1".into(),
                     label_offset: None,
                     port_side: PortSide::Free,
+                    port_dir: Default::default(),
                     params: Default::default(),
                     block_pins: Vec::new(),
                     locked: false,
@@ -478,6 +495,7 @@ mod tests {
                     label_tex: "U_2".into(),
                     label_offset: None,
                     port_side: PortSide::Free,
+                    port_dir: Default::default(),
                     params: Default::default(),
                     block_pins: Vec::new(),
                     locked: false,
@@ -492,6 +510,7 @@ mod tests {
                     label_tex: String::new(),
                     label_offset: None,
                     port_side: PortSide::Free,
+                    port_dir: Default::default(),
                     params: Default::default(),
                     block_pins: Vec::new(),
                     locked: false,
@@ -506,6 +525,9 @@ mod tests {
                     bus: None,
                     waypoints: Vec::new(),
                     pinned_route: None,
+                    label_only: false,
+                    draw: Default::default(),
+                    cuts: Vec::new(),
                 },
                 Net {
                     id: "n_i_top".into(),
@@ -519,6 +541,9 @@ mod tests {
                     bus: None,
                     waypoints: Vec::new(),
                     pinned_route: None,
+                    label_only: false,
+                    draw: Default::default(),
+                    cuts: Vec::new(),
                 },
                 Net {
                     id: "n_gnd".into(),
@@ -533,6 +558,9 @@ mod tests {
                     bus: None,
                     waypoints: Vec::new(),
                     pinned_route: None,
+                    label_only: false,
+                    draw: Default::default(),
+                    cuts: Vec::new(),
                 },
                 Net {
                     id: "n_cmp".into(),
@@ -546,6 +574,9 @@ mod tests {
                     bus: None,
                     waypoints: Vec::new(),
                     pinned_route: None,
+                    label_only: false,
+                    draw: Default::default(),
+                    cuts: Vec::new(),
                 },
             ],
             probes: Vec::new(),
@@ -886,6 +917,7 @@ C1 load 0 10f
                 flip: false,
                 label_tex: None,
                 port_side: PortSide::Left,
+                port_dir: Default::default(),
                 block_pins: vec![],
                 locked: false,
             },
@@ -901,6 +933,7 @@ C1 load 0 10f
                 flip: false,
                 label_tex: None,
                 port_side: PortSide::Left,
+                port_dir: Default::default(),
                 block_pins: vec![],
                 locked: false,
             },
@@ -916,6 +949,7 @@ C1 load 0 10f
                 flip: false,
                 label_tex: None,
                 port_side: PortSide::Left,
+                port_dir: Default::default(),
                 block_pins: vec![],
                 locked: false,
             },
@@ -931,6 +965,7 @@ C1 load 0 10f
                 flip: false,
                 label_tex: Some("BUF".into()),
                 port_side: PortSide::Left,
+                port_dir: Default::default(),
                 block_pins: vec![
                     BlockPin {
                         name: "in".into(),
@@ -955,6 +990,7 @@ C1 load 0 10f
                 flip: false,
                 label_tex: None,
                 port_side: PortSide::Left,
+                port_dir: Default::default(),
                 block_pins: vec![],
                 locked: false,
             },
@@ -1141,6 +1177,7 @@ C1 load 0 10f
                 flip: false,
                 label_tex: None,
                 port_side: PortSide::Left,
+                port_dir: Default::default(),
                 block_pins: vec![],
                 locked: false,
             },
@@ -1157,6 +1194,7 @@ C1 load 0 10f
                 flip: false,
                 label_tex: None,
                 port_side: PortSide::Left,
+                port_dir: Default::default(),
                 block_pins: vec![],
                 locked: false,
             },
@@ -1178,6 +1216,7 @@ C1 load 0 10f
                 flip: false,
                 label_tex: None,
                 port_side: PortSide::Left,
+                port_dir: Default::default(),
                 block_pins: vec![],
                 locked: false,
             },

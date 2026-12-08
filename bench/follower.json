@@ -1,0 +1,82 @@
+{
+ "name": "Source follower",
+ "slug": "follower",
+ "components": [
+  {
+   "id": "VDD",
+   "kind": "vdd"
+  },
+  {
+   "id": "GND",
+   "kind": "gnd"
+  },
+  {
+   "id": "M1",
+   "kind": "nmos",
+   "gx": 4,
+   "gy": 2
+  },
+  {
+   "id": "M2",
+   "kind": "nmos",
+   "gx": 4,
+   "gy": 5
+  },
+  {
+   "id": "IN",
+   "kind": "port",
+   "label": "V_{\\mathrm{in}}",
+   "dir": "input"
+  },
+  {
+   "id": "VB",
+   "kind": "port",
+   "label": "V_b",
+   "dir": "input"
+  },
+  {
+   "id": "OUT",
+   "kind": "port",
+   "label": "V_{\\mathrm{out}}",
+   "dir": "output"
+  }
+ ],
+ "nets": [
+  {
+   "name": "vdd",
+   "pins": [
+    "VDD.p",
+    "M1.d"
+   ]
+  },
+  {
+   "name": "in",
+   "pins": [
+    "IN.p",
+    "M1.g"
+   ]
+  },
+  {
+   "name": "out",
+   "pins": [
+    "M1.s",
+    "M2.d",
+    "OUT.p"
+   ]
+  },
+  {
+   "name": "vb",
+   "pins": [
+    "VB.p",
+    "M2.g"
+   ]
+  },
+  {
+   "name": "gnd",
+   "pins": [
+    "GND.p",
+    "M2.s"
+   ]
+  }
+ ]
+}

@@ -1,3 +1,4 @@
+mod live;
 mod mcp;
 mod server;
 
@@ -21,6 +22,11 @@ Usage:
   schem import <input.sch|input.sp> [--xschem|--spice] [--slug <slug>] [--name <title>] [-o out.schematic.json]
   schem autoplace <in.schematic.json> [-o out.schematic.json]
   schem route <in.schematic.json> [--hops]
+  schem check <in.schematic.json>            (layout issues as JSON; exit 1 on errors)
+  schem cut <in.schematic.json> [-o out.json] (choose which auto nets to draw in labelled parts)
+  schem edit <in.schematic.json> '<op json or [ops]>' [-o out.json] (apply edit ops, e.g. {{"op":"straighten_ports"}})
+  schem bench <dir> [--weights w.json] [--render out_dir] [--tune rounds]
+                                             (auto-place textbook circuits and compare with their reference layouts)
   schem render <in.schematic.json> -o <output-prefix> [--hops] [--grid]
   schem export-spice <in.schematic.json> [-o out.sp]
   schem render-widget <spec-or-schematic.json> [-o out.html]
@@ -44,6 +50,10 @@ fn main() -> ExitCode {
         "autoplace" => cmd_autoplace(&args[1..]),
         "route" => cmd_route(&args[1..]),
         "render" => cmd_render(&args[1..]),
+        "check" => cmd_check(&args[1..]),
+        "cut" => cmd_cut(&args[1..]),
+        "edit" => cmd_edit(&args[1..]),
+        "bench" => cmd_bench(&args[1..]),
         "export-spice" => cmd_export_spice(&args[1..]),
         "render-widget" => cmd_render_widget(&args[1..]),
         "symbols" => cmd_symbols(),
@@ -196,6 +206,178 @@ fn cmd_route(args: &[String]) -> Result<(), String> {
     }
     let routed = route_schematic(&schem);
     println!("{}", serde_json::to_string_pretty(&routed).unwrap());
+    Ok(())
+}
+
+fn cmd_check(args: &[String]) -> Result<(), String> {
+    let src = args.first().ok_or("Expected `<in.schematic.json>`")?;
+    let text = fs::read_to_string(src).map_err(|e| e.to_string())?;
+    let schem: Schematic = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let issues = schem_layout::check_layout(&schem, &route_schematic(&schem));
+    println!("{}", serde_json::to_string_pretty(&issues).unwrap());
+    let errors = issues.iter().filter(|i| i.severity == "error").count();
+    if errors > 0 {
+        return Err(format!("{errors} layout error(s)"));
+    }
+    Ok(())
+}
+
+fn load_bench(dir: &str) -> Result<Vec<(String, CompactCircuitSpec)>, String> {
+    let mut out = Vec::new();
+    let mut paths: Vec<PathBuf> = fs::read_dir(dir)
+        .map_err(|e| e.to_string())?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        .collect();
+    paths.sort();
+    for p in paths {
+        let text = fs::read_to_string(&p).map_err(|e| e.to_string())?;
+        let spec: CompactCircuitSpec =
+            serde_json::from_str(&text).map_err(|e| format!("{}: {e}", p.display()))?;
+        let name = p.file_stem().unwrap().to_string_lossy().to_string();
+        out.push((name, spec));
+    }
+    Ok(out)
+}
+
+fn bench_all(
+    benches: &[(String, CompactCircuitSpec)],
+    w: &schem_layout::PlaceWeights,
+) -> Vec<schem_layout::bench::BenchResult> {
+    benches
+        .iter()
+        .filter_map(|(n, s)| schem_layout::bench::run_bench(n, s, w).ok())
+        .collect()
+}
+
+fn cmd_bench(args: &[String]) -> Result<(), String> {
+    let dir = args.first().ok_or("Expected `<bench dir>`")?;
+    let mut weights = schem_layout::PlaceWeights::default();
+    let mut render: Option<PathBuf> = None;
+    let mut tune = 0usize;
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--weights" if i + 1 < args.len() => {
+                let t = fs::read_to_string(&args[i + 1]).map_err(|e| e.to_string())?;
+                weights = serde_json::from_str(&t).map_err(|e| e.to_string())?;
+                i += 1;
+            }
+            "--render" if i + 1 < args.len() => {
+                render = Some(PathBuf::from(&args[i + 1]));
+                i += 1;
+            }
+            "--tune" if i + 1 < args.len() => {
+                tune = args[i + 1].parse().map_err(|_| "--tune takes a number")?;
+                i += 1;
+            }
+            other => return Err(format!("Unknown argument `{other}`")),
+        }
+        i += 1;
+    }
+    let benches = load_bench(dir)?;
+    if tune > 0 {
+        // Coordinate search: scale each weight by a few factors, keep what raises the objective.
+        let mut best = schem_layout::bench::objective(&bench_all(&benches, &weights));
+        eprintln!("start objective {best:.4}");
+        let factors = [0.0, 0.25, 0.5, 2.0, 4.0];
+        for round in 0..tune {
+            let mut improved = false;
+            let keys: Vec<String> = serde_json::to_value(&weights)
+                .unwrap()
+                .as_object()
+                .unwrap()
+                .keys()
+                .cloned()
+                .collect();
+            for k in keys {
+                let base = serde_json::to_value(&weights).unwrap()[&k].as_f64().unwrap();
+                let cands: Vec<f64> = if base == 0.0 {
+                    vec![0.5, 2.0]
+                } else {
+                    factors.iter().map(|f| base * f).collect()
+                };
+                for v in cands {
+                    let mut j = serde_json::to_value(&weights).unwrap();
+                    j[&k] = serde_json::json!(v);
+                    let trial: schem_layout::PlaceWeights = serde_json::from_value(j).unwrap();
+                    let o = schem_layout::bench::objective(&bench_all(&benches, &trial));
+                    if o > best + 1e-4 {
+                        eprintln!("round {round}: {k} {base} -> {v}: {best:.4} -> {o:.4}");
+                        best = o;
+                        weights = trial;
+                        improved = true;
+                    }
+                }
+            }
+            if !improved {
+                break;
+            }
+        }
+        println!("{}", serde_json::to_string_pretty(&weights).unwrap());
+    }
+    let results = bench_all(&benches, &weights);
+    for r in &results {
+        eprintln!(
+            "{:16} sim {:.2}  rel {:.2}  orient {:.2}  crossings {}  errors {}  (ref errors {})",
+            r.name, r.similarity, r.relation, r.orientation, r.crossings, r.errors, r.ref_errors
+        );
+    }
+    eprintln!("objective {:.4}", schem_layout::bench::objective(&results));
+    if let Some(out) = render {
+        fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+        for (name, spec) in &benches {
+            let (reference, auto) = schem_layout::bench::bench_pair(spec, &weights)?;
+            for (tag, s) in [("ref", &reference), ("auto", &auto)] {
+                let svg = schem_layout::render_svg(s, &route_schematic(s), false);
+                fs::write(out.join(format!("{name}.{tag}.svg")), svg).map_err(|e| e.to_string())?;
+                fs::write(
+                    out.join(format!("{name}.{tag}.json")),
+                    serde_json::to_string_pretty(s).unwrap(),
+                )
+                .map_err(|e| e.to_string())?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn cmd_cut(args: &[String]) -> Result<(), String> {
+    let src = args.first().ok_or("Expected `<in.schematic.json>`")?;
+    let out = match args.get(1).map(String::as_str) {
+        Some("-o") | Some("--out") => args.get(2).cloned().ok_or("Missing path after -o")?,
+        _ => src.clone(),
+    };
+    let text = fs::read_to_string(src).map_err(|e| e.to_string())?;
+    let mut schem: Schematic = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let report = schem_layout::routing::cuts::optimize_cuts(&mut schem);
+    fs::write(&out, serde_json::to_string_pretty(&schem).unwrap()).map_err(|e| e.to_string())?;
+    println!("{}", serde_json::to_string_pretty(&report).unwrap());
+    Ok(())
+}
+
+fn cmd_edit(args: &[String]) -> Result<(), String> {
+    let src = args.first().ok_or("Expected `<in.schematic.json> '<op json>'`")?;
+    let ops_text = args.get(1).ok_or("Expected an op as JSON")?;
+    let out = match args.get(2).map(String::as_str) {
+        Some("-o") | Some("--out") => args.get(3).cloned().ok_or("Missing path after -o")?,
+        _ => src.clone(),
+    };
+    let v: serde_json::Value = serde_json::from_str(ops_text).map_err(|e| e.to_string())?;
+    let ops: Vec<schem_layout::api::MutationOp> = match v {
+        serde_json::Value::Array(a) => a
+            .into_iter()
+            .map(serde_json::from_value)
+            .collect::<Result<_, _>>()
+            .map_err(|e| e.to_string())?,
+        one => vec![serde_json::from_value(one).map_err(|e| e.to_string())?],
+    };
+    let text = fs::read_to_string(src).map_err(|e| e.to_string())?;
+    let mut schem: Schematic = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    for op in ops {
+        schem_layout::api::apply_mutation(&mut schem, op);
+    }
+    fs::write(&out, serde_json::to_string_pretty(&schem).unwrap()).map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -437,6 +619,10 @@ mod parity_tests {
                 ("POST", "/api/undo") => Some("undo"),
                 ("POST", "/api/redo") => Some("redo"),
                 ("POST", "/api/save") => Some("export_gizmo"),
+                ("GET", "/api/live") => None,
+                ("GET", "/api/notes") => Some("get_notes"),
+                ("POST", "/api/notes") => None,
+                ("POST", "/api/notes/resolve") => Some("resolve_note"),
                 (m, r) => panic!("Unmapped HTTP API route `{m} {r}`"),
             };
             if let Some(tool) = mapped_tool {

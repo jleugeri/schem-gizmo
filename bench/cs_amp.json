@@ -1,0 +1,70 @@
+{
+ "name": "Common-source amplifier",
+ "slug": "cs_amp",
+ "components": [
+  {
+   "id": "VDD",
+   "kind": "vdd"
+  },
+  {
+   "id": "GND",
+   "kind": "gnd"
+  },
+  {
+   "id": "RD",
+   "kind": "resistor",
+   "gx": 4,
+   "gy": 2,
+   "label": "R_D"
+  },
+  {
+   "id": "M1",
+   "kind": "nmos",
+   "gx": 4,
+   "gy": 5
+  },
+  {
+   "id": "IN",
+   "kind": "port",
+   "label": "V_{\\mathrm{in}}",
+   "dir": "input"
+  },
+  {
+   "id": "OUT",
+   "kind": "port",
+   "label": "V_{\\mathrm{out}}",
+   "dir": "output"
+  }
+ ],
+ "nets": [
+  {
+   "name": "vdd",
+   "pins": [
+    "VDD.p",
+    "RD.p"
+   ]
+  },
+  {
+   "name": "out",
+   "pins": [
+    "RD.n",
+    "M1.d",
+    "OUT.p"
+   ]
+  },
+  {
+   "name": "in",
+   "pins": [
+    "IN.p",
+    "M1.g"
+   ]
+  },
+  {
+   "name": "gnd",
+   "pins": [
+    "GND.p",
+    "M1.s"
+   ]
+  }
+ ]
+}

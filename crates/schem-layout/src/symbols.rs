@@ -859,7 +859,11 @@ pub fn pin_positive_current_flows_out(kind: ComponentKind, pin: &str) -> bool {
 /// right-side output and free ports sink current (`false`).
 pub fn pin_positive_current_flows_out_comp(c: &Component, pin: &str) -> bool {
     if c.kind == ComponentKind::Port && pin == "p" {
-        return matches!(c.port_side, crate::ir::PortSide::Left);
+        return match c.port_dir {
+            crate::ir::PortDir::Input => true,
+            crate::ir::PortDir::Output => false,
+            crate::ir::PortDir::None => matches!(c.port_side, crate::ir::PortSide::Left),
+        };
     }
     if c.kind == ComponentKind::Module {
         return c
@@ -948,6 +952,97 @@ pub fn default_label_offset(c: &Component, cell_px: f32) -> [f32; 2] {
             crate::ir::PortSide::Free => [0.0, cell_px * 0.65],
         },
         ComponentKind::Module => [0.0, 0.0],
+    }
+}
+
+/// Input ports: a pentagon (box ending in a point) whose tip sits on the pin and points into the
+/// circuit, away from the port's side. Output ports: a diamond centred on the pin.
+fn port_dir_art(c: &Component, cell_px: f32) -> String {
+    const STYLE: &str =
+        r##"fill="#ffffff" stroke="#0f172a" stroke-width="1.2" stroke-linejoin="round""##;
+    match c.port_dir {
+        crate::ir::PortDir::Output => {
+            let r = (cell_px * 0.16).max(4.0);
+            format!(
+                r##"<path class="port-output" d="M 0,{n:.2} L {r:.2},0 L 0,{r:.2} L {n:.2},0 Z" {STYLE}/>"##,
+                n = -r
+            )
+        }
+        _ => {
+            let (len, hh, tip) = (cell_px * PORT_INPUT_LEN, cell_px * 0.17, cell_px * 0.17);
+            let lead = cell_px * PORT_INPUT_LEAD;
+            let ang = port_pointing_deg(c);
+            // A short lead from the pin back to the pentagon's tip, like a MOS gate lead.
+            format!(
+                r##"<g class="port-input" transform="rotate({ang})"><line x1="0" y1="0" x2="{l:.2}" y2="0" stroke="#0f172a" stroke-width="1.6" stroke-linecap="round"/><path d="M {l:.2},0 L {a:.2},{hh:.2} L {b:.2},{hh:.2} L {b:.2},{n:.2} L {a:.2},{n:.2} Z" {STYLE}/></g>"##,
+                l = -lead,
+                a = -lead - tip,
+                b = -lead - len,
+                n = -hh,
+            )
+        }
+    }
+}
+
+/// How far an input port's pentagon reaches back from its pin, in px (0 for other symbols).
+pub fn port_symbol_reach(c: &Component, opts: &crate::ir::RenderOptions) -> f32 {
+    if c.kind == ComponentKind::Port
+        && opts.port_dir_symbols
+        && c.port_dir == crate::ir::PortDir::Input
+    {
+        opts.cell_px * (PORT_INPUT_LEN + PORT_INPUT_LEAD)
+    } else {
+        0.0
+    }
+}
+
+const PORT_INPUT_LEN: f32 = 0.62;
+/// Lead between an input port's pin and its pentagon, in cells.
+const PORT_INPUT_LEAD: f32 = 0.3;
+
+/// Unit step an input port's wire must leave its pin by (the way its arrow points), when the
+/// port is drawn with direction symbols.
+pub fn port_exit_dir(c: &Component, opts: &crate::ir::RenderOptions) -> Option<(i32, i32)> {
+    if port_symbol_reach(c, opts) <= 0.0 {
+        return None;
+    }
+    Some(match port_pointing_deg(c) {
+        90 => (0, 1),
+        180 => (-1, 0),
+        270 => (0, -1),
+        _ => (1, 0),
+    })
+}
+
+/// Edge rules that let wires reach an input port's pin only from the side its arrow points to.
+pub fn port_entry_policies(
+    components: &[Component],
+    opts: &crate::ir::RenderOptions,
+    policies: &mut BTreeMap<(GridPoint, GridPoint), EdgePolicy>,
+) {
+    for c in components.iter().filter(|c| c.kind == ComponentKind::Port) {
+        let Some(exit) = port_exit_dir(c, opts) else {
+            continue;
+        };
+        let Some((_, pin)) = all_component_pins(c).into_iter().next() else {
+            continue;
+        };
+        for d in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            if d != exit {
+                let q = GridPoint::new(pin.x + d.0, pin.y + d.1);
+                policies.insert(canonical_unit_edge(pin, q), EdgePolicy::Blocked);
+            }
+        }
+    }
+}
+
+/// Direction an input port's arrow points (degrees, 0 = +x): away from the side it sits on.
+fn port_pointing_deg(c: &Component) -> i32 {
+    match c.port_side {
+        crate::ir::PortSide::Right => 180,
+        crate::ir::PortSide::Top => 90,
+        crate::ir::PortSide::Bottom => 270,
+        _ => 0,
     }
 }
 
@@ -1155,6 +1250,24 @@ pub fn render_symbol_svg(
     } else {
         String::new()
     };
+    if c.kind == ComponentKind::Port && !c.port_dir.is_none() {
+        let art = port_dir_art(c, cell_px);
+        return format!(
+            r##"<g id="{id}" class="schem-comp" data-comp="{id}" data-kind="{kind:?}" data-port-dir="{dir}" transform="translate({cx:.2},{cy:.2}) rotate({rot_deg}) scale({flip_x},1)">
+  {hit_rect}
+  {sel_ring}
+  {art}
+  {lock}
+</g>"##,
+            id = c.id,
+            kind = c.kind,
+            dir = if c.port_dir == crate::ir::PortDir::Input {
+                "input"
+            } else {
+                "output"
+            },
+        );
+    }
     format!(
         r##"<g id="{id}" class="schem-comp" data-comp="{id}" data-kind="{kind:?}" transform="translate({cx:.2},{cy:.2}) rotate({rot_deg}) scale({flip_x},1)">
   {hit_rect}
@@ -1773,12 +1886,11 @@ pub fn build_edge_policies(
             policies.insert(canonical_unit_edge(ch_a, center), EdgePolicy::Blocked);
             policies.insert(canonical_unit_edge(center, ch_b), EdgePolicy::Blocked);
 
-            let gate_policy = match gate_net {
-                Some(net_id) => EdgePolicy::ConditionalNet(net_id),
-                None => EdgePolicy::Blocked,
-            };
-            policies.insert(canonical_unit_edge(gate_a, center), gate_policy.clone());
-            policies.insert(canonical_unit_edge(center, gate_b), gate_policy);
+            // No wire may cross the body at gate level either, not even the gate's own net: a wire
+            // through the channel reads as a connection to it.
+            let _ = gate_net;
+            policies.insert(canonical_unit_edge(gate_a, center), EdgePolicy::Blocked);
+            policies.insert(canonical_unit_edge(center, gate_b), EdgePolicy::Blocked);
         } else {
             // Block all interior edges inside [c.gx, c.gx + w] × [c.gy, c.gy + h]
             // while keeping boundary perimeter edges open for pin routing.
@@ -1802,4 +1914,40 @@ pub fn build_edge_policies(
     }
 
     policies
+}
+
+/// Outward stub for a net-label pin: from the pin vertex `len` px away from the body, along the
+/// pin lead's direction (or away from the component center when the pin has no lead).
+pub fn pin_stub_world(
+    c: &Component,
+    pin: &str,
+    cx: f32,
+    cy: f32,
+    cell_px: f32,
+    len: f32,
+) -> Option<((f32, f32), (f32, f32))> {
+    let lead = pin_leads_world(c, cx, cy, cell_px)
+        .into_iter()
+        .find(|l| l.pin == pin)?;
+    let end = *lead.points.last()?;
+    let from = if lead.points.len() >= 2 {
+        lead.points[lead.points.len() - 2]
+    } else {
+        (cx, cy)
+    };
+    let (mut dx, mut dy) = (end.0 - from.0, end.1 - from.1);
+    // Logic gates bend their input leads to the footprint corner; their pins still face sideways.
+    if c.kind.is_digital() && (end.0 - cx).abs() > 0.5 {
+        (dx, dy) = (end.0 - cx, 0.0);
+    }
+    // Snap to the dominant axis so stubs stay orthogonal.
+    let dir = if dx.abs() >= dy.abs() {
+        (dx.signum(), 0.0)
+    } else {
+        (0.0, dy.signum())
+    };
+    if dir == (0.0, 0.0) {
+        return None;
+    }
+    Some((end, (end.0 + dir.0 * len, end.1 + dir.1 * len)))
 }

@@ -1,0 +1,73 @@
+{
+ "name": "NMOS current mirror",
+ "slug": "mirror",
+ "components": [
+  {
+   "id": "VDD",
+   "kind": "vdd"
+  },
+  {
+   "id": "GND",
+   "kind": "gnd"
+  },
+  {
+   "id": "IREF",
+   "kind": "i_source",
+   "gx": 2,
+   "gy": 2,
+   "label": "I_{\\mathrm{ref}}"
+  },
+  {
+   "id": "M1",
+   "kind": "nmos",
+   "gx": 2,
+   "gy": 5,
+   "flip": true
+  },
+  {
+   "id": "M2",
+   "kind": "nmos",
+   "gx": 5,
+   "gy": 5
+  },
+  {
+   "id": "OUT",
+   "kind": "port",
+   "label": "I_{\\mathrm{out}}",
+   "dir": "output"
+  }
+ ],
+ "nets": [
+  {
+   "name": "vdd",
+   "pins": [
+    "VDD.p",
+    "IREF.p"
+   ]
+  },
+  {
+   "name": "ref",
+   "pins": [
+    "IREF.n",
+    "M1.d",
+    "M1.g",
+    "M2.g"
+   ]
+  },
+  {
+   "name": "gnd",
+   "pins": [
+    "GND.p",
+    "M1.s",
+    "M2.s"
+   ]
+  },
+  {
+   "name": "out",
+   "pins": [
+    "M2.d",
+    "OUT.p"
+   ]
+  }
+ ]
+}

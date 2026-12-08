@@ -1,0 +1,145 @@
+{
+ "name": "Differential pair (resistor loads)",
+ "slug": "diffpair",
+ "components": [
+  {
+   "id": "VDD",
+   "kind": "vdd"
+  },
+  {
+   "id": "GND",
+   "kind": "gnd"
+  },
+  {
+   "id": "R1",
+   "kind": "resistor",
+   "gx": 2,
+   "gy": 2,
+   "label": "R_D"
+  },
+  {
+   "id": "R2",
+   "kind": "resistor",
+   "gx": 8,
+   "gy": 2,
+   "label": "R_D"
+  },
+  {
+   "id": "M1",
+   "kind": "nmos",
+   "gx": 2,
+   "gy": 5
+  },
+  {
+   "id": "M2",
+   "kind": "nmos",
+   "gx": 8,
+   "gy": 5,
+   "flip": true
+  },
+  {
+   "id": "M3",
+   "kind": "nmos",
+   "gx": 5,
+   "gy": 9,
+   "label": "M_{\\mathrm{tail}}"
+  },
+  {
+   "id": "INP",
+   "kind": "port",
+   "label": "V_{\\mathrm{in+}}",
+   "dir": "input",
+   "port_side": "left"
+  },
+  {
+   "id": "INN",
+   "kind": "port",
+   "label": "V_{\\mathrm{in-}}",
+   "dir": "input",
+   "port_side": "right"
+  },
+  {
+   "id": "VB",
+   "kind": "port",
+   "label": "V_b",
+   "dir": "input",
+   "port_side": "left"
+  },
+  {
+   "id": "OUTN",
+   "kind": "port",
+   "label": "V_{\\mathrm{out-}}",
+   "dir": "output",
+   "port_side": "left"
+  },
+  {
+   "id": "OUTP",
+   "kind": "port",
+   "label": "V_{\\mathrm{out+}}",
+   "dir": "output",
+   "port_side": "right"
+  }
+ ],
+ "nets": [
+  {
+   "name": "vdd",
+   "pins": [
+    "VDD.p",
+    "R1.p",
+    "R2.p"
+   ]
+  },
+  {
+   "name": "outn",
+   "pins": [
+    "R1.n",
+    "M1.d",
+    "OUTN.p"
+   ]
+  },
+  {
+   "name": "outp",
+   "pins": [
+    "R2.n",
+    "M2.d",
+    "OUTP.p"
+   ]
+  },
+  {
+   "name": "inp",
+   "pins": [
+    "INP.p",
+    "M1.g"
+   ]
+  },
+  {
+   "name": "inn",
+   "pins": [
+    "INN.p",
+    "M2.g"
+   ]
+  },
+  {
+   "name": "tail",
+   "pins": [
+    "M1.s",
+    "M2.s",
+    "M3.d"
+   ]
+  },
+  {
+   "name": "vb",
+   "pins": [
+    "VB.p",
+    "M3.g"
+   ]
+  },
+  {
+   "name": "gnd",
+   "pins": [
+    "GND.p",
+    "M3.s"
+   ]
+  }
+ ]
+}

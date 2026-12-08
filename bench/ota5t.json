@@ -1,0 +1,138 @@
+{
+ "name": "Five-transistor OTA",
+ "slug": "ota5t",
+ "components": [
+  {
+   "id": "VDD",
+   "kind": "vdd"
+  },
+  {
+   "id": "GND",
+   "kind": "gnd"
+  },
+  {
+   "id": "M3",
+   "kind": "pmos",
+   "gx": 2,
+   "gy": 2,
+   "flip": true
+  },
+  {
+   "id": "M4",
+   "kind": "pmos",
+   "gx": 5,
+   "gy": 2
+  },
+  {
+   "id": "M1",
+   "kind": "nmos",
+   "gx": 2,
+   "gy": 5
+  },
+  {
+   "id": "M2",
+   "kind": "nmos",
+   "gx": 5,
+   "gy": 5,
+   "flip": true
+  },
+  {
+   "id": "M5",
+   "kind": "nmos",
+   "gx": 3,
+   "gy": 9,
+   "label": "M_5"
+  },
+  {
+   "id": "INN",
+   "kind": "port",
+   "label": "V_{\\mathrm{in-}}",
+   "dir": "input",
+   "port_side": "left"
+  },
+  {
+   "id": "INP",
+   "kind": "port",
+   "label": "V_{\\mathrm{in+}}",
+   "dir": "input",
+   "port_side": "right"
+  },
+  {
+   "id": "VB",
+   "kind": "port",
+   "label": "V_b",
+   "dir": "input",
+   "port_side": "left"
+  },
+  {
+   "id": "OUT",
+   "kind": "port",
+   "label": "V_{\\mathrm{out}}",
+   "dir": "output",
+   "port_side": "right"
+  }
+ ],
+ "nets": [
+  {
+   "name": "vdd",
+   "pins": [
+    "VDD.p",
+    "M3.s",
+    "M4.s"
+   ]
+  },
+  {
+   "name": "x",
+   "pins": [
+    "M3.d",
+    "M3.g",
+    "M4.g",
+    "M1.d"
+   ]
+  },
+  {
+   "name": "inn",
+   "pins": [
+    "INN.p",
+    "M1.g"
+   ]
+  },
+  {
+   "name": "inp",
+   "pins": [
+    "INP.p",
+    "M2.g"
+   ]
+  },
+  {
+   "name": "tail",
+   "pins": [
+    "M1.s",
+    "M2.s",
+    "M5.d"
+   ]
+  },
+  {
+   "name": "gnd",
+   "pins": [
+    "GND.p",
+    "M5.s"
+   ]
+  },
+  {
+   "name": "out",
+   "pins": [
+    "M4.d",
+    "M2.d",
+    "OUT.p"
+   ]
+  },
+  {
+   "name": "vb",
+   "pins": [
+    "VB.p",
+    "M5.g"
+   ]
+  }
+ ]
+}

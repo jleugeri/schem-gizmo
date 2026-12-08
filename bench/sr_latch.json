@@ -1,0 +1,74 @@
+{
+ "name": "SR latch (NAND)",
+ "slug": "sr_latch",
+ "components": [
+  {
+   "id": "U1",
+   "kind": "nand",
+   "gx": 4,
+   "gy": 2
+  },
+  {
+   "id": "U2",
+   "kind": "nand",
+   "gx": 4,
+   "gy": 6
+  },
+  {
+   "id": "SB",
+   "kind": "port",
+   "label": "\\overline{S}",
+   "dir": "input"
+  },
+  {
+   "id": "RB",
+   "kind": "port",
+   "label": "\\overline{R}",
+   "dir": "input"
+  },
+  {
+   "id": "Q",
+   "kind": "port",
+   "label": "Q",
+   "dir": "output"
+  },
+  {
+   "id": "QB",
+   "kind": "port",
+   "label": "\\overline{Q}",
+   "dir": "output"
+  }
+ ],
+ "nets": [
+  {
+   "name": "sb",
+   "pins": [
+    "SB.p",
+    "U1.a"
+   ]
+  },
+  {
+   "name": "rb",
+   "pins": [
+    "RB.p",
+    "U2.b"
+   ]
+  },
+  {
+   "name": "q",
+   "pins": [
+    "U1.y",
+    "U2.a",
+    "Q.p"
+   ]
+  },
+  {
+   "name": "qb",
+   "pins": [
+    "U2.y",
+    "U1.b",
+    "QB.p"
+   ]
+  }
+ ]
+}

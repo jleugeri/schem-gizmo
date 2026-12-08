@@ -11,8 +11,8 @@ use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 
 use schem_layout::{
-    CompactCircuitSpec, MutationOp, Schematic, SessionHistory, apply_mutation, apply_values_to_svg,
-    auto_place, build_render_payload, build_schematic_from_spec, check_layout, export_spice,
+    CompactCircuitSpec, MutationOp, Schematic, apply_mutation, apply_values_to_svg, auto_place,
+    build_render_payload, build_schematic_from_spec, check_layout, export_spice,
     generate_keyframes_json, import_spice, import_xschem, list_symbols_json,
     render_inline_widget_html, render_svg_with_mode, route_schematic, unknown_keys,
 };
@@ -33,24 +33,31 @@ pub const MCP_TOOL_NAMES: &[&str] = &[
     "redo",
     "get_circuit",
     "check_layout",
+    "get_routes",
+    "inspect_point",
+    "get_labels",
     "render_png",
     "render_svg",
     "show_circuit",
     "export_gizmo",
     "export_spice",
+    "open_editor",
+    "get_notes",
+    "resolve_note",
 ];
 
 /// Per-connection MCP state: undo history plus the current key values (`v(x)`, `state(M1:switch)`, …)
 /// used for every static render until changed.
 pub struct McpSession {
-    pub history: SessionHistory,
+    /// Circuit + undo history, shared with the editor this process can host (`open_editor`).
+    pub live: std::sync::Arc<crate::live::LiveSession>,
     pub values: BTreeMap<String, f32>,
 }
 
 impl McpSession {
     pub fn new() -> Self {
         Self {
-            history: SessionHistory::new(64),
+            live: std::sync::Arc::new(crate::live::LiveSession::new()),
             values: BTreeMap::new(),
         }
     }
@@ -96,6 +103,7 @@ pub fn run_mcp_server(root: PathBuf) -> Result<(), String> {
     let stdout = io::stdout();
     let mut out = stdout.lock();
     let mut session = McpSession::new();
+    let _ = server_info(); // pin start/build time now, so later binary updates show as stale
 
     for line in stdin.lock().lines() {
         let line = line.map_err(|e| format!("stdin read error: {e}"))?;
@@ -171,7 +179,8 @@ pub fn mcp_tools_list() -> Vec<JsonValue> {
                                 "gy": { "type": "integer" },
                                 "rot": { "type": "integer", "description": "Quarter turns clockwise (0-3)." },
                                 "flip": { "type": "boolean", "description": "Mirror horizontally." },
-                                "port_side": { "type": "string", "enum": side_enum, "description": "For ports: pin to a drawing edge. 'free' ports are given a side automatically when auto-placed (left if they only feed inputs, right if driven by an output)." },
+                                "port_side": { "type": "string", "enum": side_enum, "description": "For ports: pin to a drawing edge. 'free' ports are given a side automatically when auto-placed (inputs left, outputs right; from `dir` or from what drives the net). On a label_only net an edge port is not wired: its symbol and name at the edge stand in, like the pin labels." },
+                                "dir": { "type": "string", "enum": ["none", "input", "output"], "description": "For ports: input = pentagon pointing into the circuit, output = diamond, none = circle (default)." },
                                 "pins": {
                                     "type": "object",
                                     "description": "For kind 'module': pin names per side, in order. Example {\"left\":[\"D\",\"CLK\"],\"right\":[\"Q\"]}.",
@@ -194,7 +203,10 @@ pub fn mcp_tools_list() -> Vec<JsonValue> {
                             "properties": {
                                 "name": { "type": "string" },
                                 "pins": { "type": "array", "items": { "type": "string" }, "description": "\"Comp.pin\" strings." },
-                                "bus": { "type": "integer", "description": "Draw as a bus of this width." }
+                                "bus": { "type": "integer", "description": "Draw as a bus of this width." },
+                                "label": { "type": "string", "description": "Display label (TeX), e.g. \\overline{\\mathrm{CLK}}; defaults to the name." },
+                                "label_only": { "type": "boolean", "description": "Same as draw: virtual." },
+                                "draw": { "type": "string", "enum": ["auto", "drawn", "virtual"], "description": "auto (default): auto-placement may cut the net into labelled parts when that removes crossings or long detours; drawn: always one wire; virtual: no wires, a labelled stub per pin (clocks, enables)." }
                             }
                         }
                     },
@@ -211,7 +223,8 @@ pub fn mcp_tools_list() -> Vec<JsonValue> {
                         }
                     },
                     "hops": { "type": "boolean", "description": "Draw jump arcs at wire crossings." },
-                    "local_supplies": { "type": "boolean", "description": "Split VDD/GND symbols without a position into one local symbol per pin (default true)." }
+                    "local_supplies": { "type": "boolean", "description": "Split VDD/GND symbols without a position into one local symbol per pin (default true)." },
+                    "port_symbols": { "type": "boolean", "description": "Draw ports with dir input/output as a pentagon pointing into the circuit / a diamond (default true; false = every port a plain circle)." }
                 }
             }
         }),
@@ -222,7 +235,7 @@ pub fn mcp_tools_list() -> Vec<JsonValue> {
                 "type": "object",
                 "required": ["format", "content"],
                 "properties": {
-                    "format": { "type": "string", "enum": ["xschem", "spice"] },
+                    "format": { "type": "string", "enum": ["xschem", "spice", "json"], "description": "json = a saved .schematic.json" },
                     "content": { "type": "string", "description": "Raw xschem or SPICE text." },
                     "slug": { "type": "string" },
                     "name": { "type": "string" }
@@ -231,7 +244,7 @@ pub fn mcp_tools_list() -> Vec<JsonValue> {
         }),
         json!({
             "name": "edit_circuit",
-            "description": "Apply one or more edit operations in order, as a single undo step (e.g. move_comp {id,gx,gy}, set_locked {id,locked}, set_port_side {id,side}, add_net_waypoint {net_id,gx,gy}, set_label_offset {id,offset:[dx,dy]}). Returns a compact summary.",
+            "description": "Apply one or more edit operations in order, as a single undo step (e.g. move_comp {id,gx,gy}, set_locked {id,locked}, set_port_side {id,side}, set_port_dir {id,dir: input|output|none}, set_port_symbols {enabled}, set_net_draw {net_id,draw: auto|drawn|virtual}, optimize_cuts {}, straighten_ports {} (slide unlocked ports so their first wire is straight), set_cut_weights {auto_cut?,crossing?,cut?,length?,bend?,min_gain?}, set_place_weights {weights:{name:value},reset?} (auto-placement penalties: wirelength, crossing, pmos_above, drain_align, series_dx, series_dy, area, pair_row, pair_orient, pair_gap, pair_axis, pair_cross, tail_center, supply_row, pin_clash), set_label_side {id,side}, add_net_waypoint {net_id,gx,gy}, set_label_offset {id,offset:[dx,dy]}). Returns a compact summary.",
             "inputSchema": {
                 "type": "object",
                 "required": ["actions"],
@@ -249,7 +262,7 @@ pub fn mcp_tools_list() -> Vec<JsonValue> {
         }),
         json!({
             "name": "autoplace_circuit",
-            "description": "Re-run auto-placement on the session circuit. Locked components (and any listed in `hold`) stay put. Returns a compact summary.",
+            "description": "Re-run auto-placement on the session circuit. Locked components (and any listed in `hold`) stay put. Afterwards `auto` nets may be cut into labelled parts where that removes crossings (see `net_drawing` in the summary; weights via set_cut_weights, off with auto_cut:false). Returns a compact summary.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -279,6 +292,48 @@ pub fn mcp_tools_list() -> Vec<JsonValue> {
             "name": "check_layout",
             "description": "List all layout issues: routing overflow, overlapping parts, labels on wires/symbols/each other, different nets running close in parallel, unconnected pins.",
             "inputSchema": { "type": "object", "properties": { "schematic": schematic_arg } }
+        }),
+        json!({
+            "name": "get_routes",
+            "description": "Per-net wires in grid coordinates (polylines like \"(23,8)-(23,12)-(25,12)\"), with length, bends and crossings, worst nets first. Use to judge readability and to pick nets to reroute or make label_only.",
+            "inputSchema": { "type": "object", "properties": {
+                "nets": { "type": "array", "items": { "type": "string" }, "description": "Only these net names (default all)." },
+                "limit": { "type": "integer", "description": "At most this many nets (default all)." }
+            } }
+        }),
+        json!({
+            "name": "inspect_point",
+            "description": "What is at grid point (gx, gy): symbol bodies, pins (with their nets), wires passing through, labels covering it. Use instead of reading pixels.",
+            "inputSchema": { "type": "object", "properties": {
+                "gx": { "type": "integer" }, "gy": { "type": "integer" },
+                "radius": { "type": "integer", "description": "Also report points within this Chebyshev radius (default 0)." }
+            }, "required": ["gx", "gy"] }
+        }),
+        json!({
+            "name": "get_labels",
+            "description": "All placed labels (component, probe, net) with centre and half-size in grid units and their px offset from the anchor (what set_label_offset takes). set_label_side {id, side: left|right|above|below} places a component label without pixel maths.",
+            "inputSchema": { "type": "object", "properties": {} }
+        }),
+        json!({
+            "name": "open_editor",
+            "description": "Start the browser editor inside this server, sharing this session: the user's edits there and your edits here land in the same circuit and undo history (the editor refreshes within ~1 s). Returns the URL; tell the user to open it. Notes the user drops there are read with get_notes.",
+            "inputSchema": { "type": "object", "properties": {
+                "port": { "type": "integer", "description": "Port (default 4177; 0 = any free port)." }
+            } }
+        }),
+        json!({
+            "name": "get_notes",
+            "description": "Review notes the user left in the editor (Note tool): id, grid point, element under the click, text. Unresolved only unless include_resolved.",
+            "inputSchema": { "type": "object", "properties": {
+                "include_resolved": { "type": "boolean" }
+            } }
+        }),
+        json!({
+            "name": "resolve_note",
+            "description": "Mark a review note as handled, with an optional short reply shown to the user in the editor.",
+            "inputSchema": { "type": "object", "properties": {
+                "id": { "type": "integer" }, "reply": { "type": "string" }
+            }, "required": ["id"] }
         }),
         json!({
             "name": "render_png",
@@ -360,6 +415,54 @@ fn text_result(structured: JsonValue) -> JsonValue {
     json!({ "content": [{ "type": "text", "text": text }], "structuredContent": structured })
 }
 
+/// When this process started; used to detect a newer binary on disk (restart needed).
+static STARTED: std::sync::OnceLock<std::time::SystemTime> = std::sync::OnceLock::new();
+
+fn fmt_time(t: std::time::SystemTime) -> String {
+    let secs = t
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    // UTC, YYYY-MM-DD HH:MM (civil-from-days, Howard Hinnant).
+    let (days, rem) = (secs / 86_400, secs % 86_400);
+    let z = days as i64 + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!(
+        "{y:04}-{m:02}-{d:02} {:02}:{:02} UTC",
+        rem / 3600,
+        rem % 3600 / 60
+    )
+}
+
+/// Version, build time of the running binary, and whether a newer one has been installed since
+/// this server started (then the MCP server needs a restart to pick it up).
+fn server_info() -> JsonValue {
+    let started = *STARTED.get_or_init(std::time::SystemTime::now);
+    let exe_mtime = std::env::current_exe()
+        .ok()
+        .and_then(|p| std::fs::metadata(p).ok())
+        .and_then(|m| m.modified().ok());
+    let built = BUILT_AT.get_or_init(|| exe_mtime.unwrap_or(started));
+    let stale = exe_mtime.is_some_and(|m| m > *built);
+    let mut v = json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "built": fmt_time(*built),
+    });
+    if stale {
+        v["stale"] = json!("a newer schem binary is installed: restart/reconnect the MCP server");
+    }
+    v
+}
+
+static BUILT_AT: std::sync::OnceLock<std::time::SystemTime> = std::sync::OnceLock::new();
+
 /// Compact description of a circuit state: what an LLM needs to decide the next step.
 fn circuit_summary(action: &str, schem: &Schematic, session: &McpSession) -> JsonValue {
     let routed = route_schematic(schem);
@@ -411,8 +514,17 @@ fn circuit_summary(action: &str, schem: &Schematic, session: &McpSession) -> Jso
             if c.kind.is_port() && c.port_side != schem_layout::PortSide::Free {
                 v.push_str(&format!(" side={:?}", c.port_side).to_lowercase());
             }
+            if c.kind.is_port() && !c.port_dir.is_none() {
+                v.push_str(&format!(" {:?}", c.port_dir).to_lowercase());
+            }
             if c.locked {
                 v.push_str(" locked");
+            }
+            if !c.kind.is_port() && !c.kind.is_supply() {
+                v.push_str(&format!(
+                    " | {}",
+                    schem_layout::inspect::pin_positions_text(schem, c)
+                ));
             }
             json!(v)
         })
@@ -424,13 +536,38 @@ fn circuit_summary(action: &str, schem: &Schematic, session: &McpSession) -> Jso
         "counts": { "components": schem.components.len(), "nets": schem.nets.len(), "probes": schem.probes.len() },
         "grid_bbox": [routed.min_gx, routed.min_gy, routed.max_gx, routed.max_gy],
         "routing": { "crossings": routed.crossings.len(), "overflow_edges": routed.overflow_edges },
+        "net_drawing": net_drawing(schem, &routed),
         "issues": { "errors": count("error"), "warnings": count("warn"), "top": top },
         "locked": locked,
         "placement": placement,
         "keys": keys,
         "current_values": session.values,
-        "history": session.history.status_json(),
+        "history": session.live.history().status_json(),
+        "open_notes": session.live.notes(false).len(),
+        "server": server_info(),
     })
+}
+
+/// Nets not drawn as one plain wire: `virtual`, locked `drawn` ones, and cut `auto` ones with
+/// their parts.
+fn net_drawing(schem: &Schematic, routed: &schem_layout::RoutedSchematic) -> JsonValue {
+    let mut out = serde_json::Map::new();
+    for rn in &routed.nets {
+        let Some(n) = schem.net(&rn.net_id) else {
+            continue;
+        };
+        let mode = n.draw_mode();
+        let text = match mode {
+            schem_layout::NetDraw::Virtual => "virtual (labels only)".to_string(),
+            schem_layout::NetDraw::Drawn => "drawn (locked)".to_string(),
+            schem_layout::NetDraw::Auto if rn.parts > 1 => {
+                format!("auto, cut into {} parts", rn.parts)
+            }
+            _ => continue,
+        };
+        out.insert(n.name.clone(), json!(text));
+    }
+    JsonValue::Object(out)
 }
 
 fn summary_result(action: &str, schem: &Schematic, session: &McpSession) -> JsonValue {
@@ -631,7 +768,7 @@ fn session_or_arg(args: &JsonValue, session: &McpSession) -> Result<Schematic, J
     if let Some(sv) = args.get("schematic") {
         serde_json::from_value::<Schematic>(sv.clone())
             .map_err(|e| tool_error(&format!("Invalid `schematic`: {e}")))
-    } else if let Some(cur) = session.history.current.clone() {
+    } else if let Some(cur) = session.live.current() {
         Ok(cur)
     } else {
         Err(tool_error(
@@ -641,10 +778,10 @@ fn session_or_arg(args: &JsonValue, session: &McpSession) -> Result<Schematic, J
 }
 
 fn set_current(session: &mut McpSession, schem: Schematic) {
-    if let Some(prev) = session.history.current.clone() {
-        session.history.record_before_change(prev, schem);
+    if let Some(prev) = session.live.current() {
+        session.live.commit(prev, schem);
     } else {
-        session.history.set_initial(schem);
+        session.live.set_initial(schem);
     }
 }
 
@@ -684,8 +821,10 @@ fn handle_tool_call(
             let res = match format {
                 "xschem" => import_xschem(content, slug, title),
                 "spice" => import_spice(content, slug, title),
+                "json" => serde_json::from_str::<Schematic>(content)
+                    .map_err(|e| format!("Invalid schematic JSON: {e}")),
                 other => Err(format!(
-                    "Unsupported format `{other}` (expected `xschem` or `spice`)"
+                    "Unsupported format `{other}` (expected `xschem`, `spice` or `json`)"
                 )),
             };
             let schem = match res {
@@ -711,7 +850,7 @@ fn handle_tool_call(
                 };
                 apply_mutation(&mut schem, op);
             }
-            session.history.record_before_change(before, schem.clone());
+            session.live.commit(before, schem.clone());
             summary_result(
                 &format!("applied {} edit(s)", actions.len()),
                 &schem,
@@ -733,14 +872,14 @@ fn handle_tool_call(
             } else {
                 schem_layout::auto_place_holding(&mut schem, &hold);
             }
-            session.history.record_before_change(before, schem.clone());
+            session.live.commit(before, schem.clone());
             summary_result("auto-placed", &schem, session)
         }
-        "undo" => match session.history.undo() {
+        "undo" => match session.live.undo() {
             Some(prev) => summary_result("undone", &prev, session),
             None => tool_error("Nothing to undo"),
         },
-        "redo" => match session.history.redo() {
+        "redo" => match session.live.redo() {
             Some(next) => summary_result("redone", &next, session),
             None => tool_error("Nothing to redo"),
         },
@@ -758,6 +897,105 @@ fn handle_tool_call(
                 out["routed"] = json!(route_schematic(&schem));
             }
             text_result(out)
+        }
+        "get_routes" => {
+            let schem = match session_or_arg(&json!({}), session) {
+                Ok(s) => s,
+                Err(e) => return e,
+            };
+            let routed = route_schematic(&schem);
+            let only: Option<Vec<String>> = args
+                .get("nets")
+                .and_then(|v| serde_json::from_value(v.clone()).ok());
+            let limit = args
+                .get("limit")
+                .and_then(|v| v.as_u64())
+                .map(|v| v as usize)
+                .unwrap_or(usize::MAX);
+            let routes: Vec<_> = schem_layout::inspect::net_route_summaries(&schem, &routed)
+                .into_iter()
+                .filter(|r| only.as_ref().is_none_or(|o| o.contains(&r.net)))
+                .take(limit)
+                .collect();
+            text_result(json!({ "routes": routes, "crossings_total": routed.crossings.len() }))
+        }
+        "inspect_point" => {
+            let schem = match session_or_arg(&json!({}), session) {
+                Ok(s) => s,
+                Err(e) => return e,
+            };
+            let (Some(gx), Some(gy)) = (
+                args.get("gx").and_then(|v| v.as_i64()),
+                args.get("gy").and_then(|v| v.as_i64()),
+            ) else {
+                return tool_error("Missing `gx`/`gy`");
+            };
+            let r = args
+                .get("radius")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0)
+                .clamp(0, 3);
+            let routed = route_schematic(&schem);
+            let mut points = Vec::new();
+            for y in (gy - r)..=(gy + r) {
+                for x in (gx - r)..=(gx + r) {
+                    let info =
+                        schem_layout::inspect::inspect_point(&schem, &routed, x as i32, y as i32);
+                    let empty = info.bodies.is_empty()
+                        && info.pins.is_empty()
+                        && info.wires.is_empty()
+                        && info.labels.is_empty();
+                    if !empty || (x == gx && y == gy) {
+                        points.push(info);
+                    }
+                }
+            }
+            text_result(json!({ "points": points }))
+        }
+        "get_labels" => {
+            let schem = match session_or_arg(&json!({}), session) {
+                Ok(s) => s,
+                Err(e) => return e,
+            };
+            let routed = route_schematic(&schem);
+            text_result(json!({ "labels": schem_layout::inspect::label_boxes(&schem, &routed) }))
+        }
+        "open_editor" => {
+            let mut port_slot = session.live.editor_port.lock().unwrap();
+            if let Some(p) = *port_slot {
+                return text_result(
+                    json!({ "url": format!("http://localhost:{p}/"), "already_running": true }),
+                );
+            }
+            let want = args.get("port").and_then(|v| v.as_u64()).unwrap_or(4177) as u16;
+            match crate::server::spawn_live_editor(root.to_path_buf(), want, session.live.clone()) {
+                Ok(p) => {
+                    *port_slot = Some(p);
+                    text_result(json!({
+                        "url": format!("http://localhost:{p}/"),
+                        "note": "Shares this MCP session: edits on either side appear in both. Notes dropped with the editor's Note tool are read with get_notes."
+                    }))
+                }
+                Err(e) => tool_error(&e),
+            }
+        }
+        "get_notes" => {
+            let all = args
+                .get("include_resolved")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            text_result(json!({ "notes": session.live.notes(all) }))
+        }
+        "resolve_note" => {
+            let Some(id) = args.get("id").and_then(|v| v.as_u64()) else {
+                return tool_error("Missing `id`");
+            };
+            let reply = args.get("reply").and_then(|v| v.as_str()).map(String::from);
+            if session.live.resolve_note(id, reply) {
+                text_result(json!({ "resolved": id }))
+            } else {
+                tool_error(&format!("No note {id}"))
+            }
         }
         "check_layout" => {
             let schem = match session_or_arg(args, session) {
@@ -838,7 +1076,8 @@ fn handle_tool_call(
             if let Err(e) = update_values(session, args) {
                 return tool_error(&e);
             }
-            let mut structured = build_render_payload(&schem, false, false, Some(&session.history));
+            let mut structured =
+                build_render_payload(&schem, false, false, Some(&*session.live.history()));
             let widget = render_inline_widget_html(&schem, &session.values);
             if let Some(obj) = structured.as_object_mut() {
                 obj.insert("values".into(), json!(session.values));

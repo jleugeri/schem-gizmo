@@ -5,17 +5,19 @@ use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Component, Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::thread;
 
 use schem_layout::{
-    CompactCircuitSpec, MutationOp, Schematic, SessionHistory, apply_mutation, auto_place,
-    build_render_payload, build_schematic_from_spec, export_spice, generate_keyframes_json,
-    import_spice, import_xschem, list_symbols_json, render_inline_widget_html,
-    render_svg_with_mode, route_schematic,
+    CompactCircuitSpec, MutationOp, Schematic, apply_mutation, auto_place, build_render_payload,
+    build_schematic_from_spec, check_layout, export_spice, generate_keyframes_json, import_spice,
+    import_xschem, list_symbols_json, render_inline_widget_html, render_svg_with_mode,
+    route_schematic,
 };
 use serde::Deserialize;
 use serde_json::Value as JsonValue;
+
+use crate::live::LiveSession;
 
 const EMBEDDED_EDITOR_HTML: &str = include_str!("../../../web/schem-editor.html");
 
@@ -34,6 +36,10 @@ pub const HTTP_API_ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/undo"),
     ("POST", "/api/redo"),
     ("POST", "/api/save"),
+    ("GET", "/api/live"),
+    ("GET", "/api/notes"),
+    ("POST", "/api/notes"),
+    ("POST", "/api/notes/resolve"),
 ];
 
 pub fn run_editor_server(root: PathBuf, port: u16) -> Result<(), String> {
@@ -42,20 +48,60 @@ pub fn run_editor_server(root: PathBuf, port: u16) -> Result<(), String> {
     println!("Schematic editor running at http://{addr}/");
     println!("Workspace: {}", root.display());
     println!("Press Ctrl+C to stop.");
+    serve(
+        listener,
+        Arc::new(root),
+        Arc::new(LiveSession::new()),
+        false,
+    );
+    Ok(())
+}
 
+/// Start an editor on `port` (0 = any free port) in a background thread, sharing `live` with the
+/// caller (the MCP server). Returns the bound port.
+pub fn spawn_live_editor(root: PathBuf, port: u16, live: Arc<LiveSession>) -> Result<u16, String> {
+    let listener = TcpListener::bind(("127.0.0.1", port))
+        .map_err(|e| format!("Failed to bind 127.0.0.1:{port}: {e}"))?;
+    let bound = listener.local_addr().map_err(|e| e.to_string())?.port();
     let root = Arc::new(root);
-    let history = Arc::new(Mutex::new(SessionHistory::new(64)));
+    thread::spawn(move || serve(listener, root, live, true));
+    Ok(bound)
+}
+
+fn serve(listener: TcpListener, root: Arc<PathBuf>, live: Arc<LiveSession>, hosted: bool) {
     for stream in listener.incoming() {
         let Ok(stream) = stream else {
             continue;
         };
-        let root_clone = Arc::clone(&root);
-        let hist_clone = Arc::clone(&history);
+        let root = Arc::clone(&root);
+        let live = Arc::clone(&live);
         thread::spawn(move || {
-            let _ = handle_connection(stream, &root_clone, &hist_clone);
+            let _ = handle_connection(stream, &root, &live, hosted);
         });
     }
-    Ok(())
+}
+
+/// Render payload plus live-session info (version, hosted flag) and layout issues.
+fn payload(live: &LiveSession, schem: &Schematic, show_grid: bool, hosted: bool) -> JsonValue {
+    let mut p = build_render_payload(schem, show_grid, true, Some(&*live.history()));
+    if let Some(obj) = p.as_object_mut() {
+        obj.insert("version".into(), serde_json::json!(live.version()));
+        obj.insert("live".into(), serde_json::json!(hosted));
+        let routed = route_schematic(schem);
+        obj.insert(
+            "issues".into(),
+            serde_json::json!(check_layout(schem, &routed)),
+        );
+        obj.insert(
+            "grid_origin".into(),
+            serde_json::json!({
+                "min_gx": routed.min_gx,
+                "min_gy": routed.min_gy,
+                "cell_px": schem.options.cell_px
+            }),
+        );
+    }
+    p
 }
 
 struct HttpRequest {
@@ -258,6 +304,22 @@ struct SaveReq {
     export_assets: bool,
 }
 
+#[derive(Deserialize)]
+struct NoteReq {
+    gx: i32,
+    gy: i32,
+    #[serde(default)]
+    target: Option<String>,
+    text: String,
+}
+
+#[derive(Deserialize)]
+struct ResolveReq {
+    id: u64,
+    #[serde(default)]
+    reply: Option<String>,
+}
+
 fn default_true() -> bool {
     true
 }
@@ -273,7 +335,8 @@ fn safe_rel_path(root: &Path, rel: &str) -> Result<PathBuf, String> {
 fn handle_connection(
     mut stream: TcpStream,
     root: &Path,
-    history: &Arc<Mutex<SessionHistory>>,
+    live: &LiveSession,
+    hosted: bool,
 ) -> Result<(), String> {
     let Some(req) = read_request(&mut stream)? else {
         return Ok(());
@@ -301,19 +364,28 @@ fn handle_connection(
                 .map(|v| v != "0" && v != "false")
                 .unwrap_or(true);
 
-            let schem = if let Some(rel) = &active_path
-                && let Ok(p) = safe_rel_path(root, rel)
-                && let Ok(txt) = std::fs::read_to_string(&p)
-                && let Ok(parsed) = serde_json::from_str::<Schematic>(&txt)
-            {
-                parsed
+            // Hosted by MCP: show the live circuit unless a file is explicitly requested.
+            let live_current = if hosted && !req.query.contains_key("file") {
+                live.current()
             } else {
-                Schematic::inverter_example()
+                None
             };
-
-            let mut hist = history.lock().unwrap();
-            hist.set_initial(schem.clone());
-            let mut payload = build_render_payload(&schem, show_grid, true, Some(&hist));
+            let schem = if let Some(cur) = live_current {
+                cur
+            } else {
+                let s = if let Some(rel) = &active_path
+                    && let Ok(p) = safe_rel_path(root, rel)
+                    && let Ok(txt) = std::fs::read_to_string(&p)
+                    && let Ok(parsed) = serde_json::from_str::<Schematic>(&txt)
+                {
+                    parsed
+                } else {
+                    Schematic::inverter_example()
+                };
+                live.set_initial(s.clone());
+                s
+            };
+            let mut payload = payload(live, &schem, show_grid, hosted);
             if let Some(obj) = payload.as_object_mut() {
                 obj.insert("root".into(), serde_json::json!(root.display().to_string()));
                 obj.insert("files".into(), serde_json::json!(files));
@@ -330,16 +402,15 @@ fn handle_connection(
             let name = body.name.unwrap_or_else(|| slug.clone());
             match import_xschem(&body.content, &slug, &name) {
                 Ok(schem) => {
-                    let mut hist = history.lock().unwrap();
-                    if let Some(prev) = hist.current.clone() {
-                        hist.record_before_change(prev, schem.clone());
+                    if let Some(prev) = live.current() {
+                        live.commit(prev, schem.clone());
                     } else {
-                        hist.set_initial(schem.clone());
+                        live.set_initial(schem.clone());
                     }
                     send_json(
                         &mut stream,
                         200,
-                        &build_render_payload(&schem, body.show_grid, true, Some(&hist)),
+                        &payload(live, &schem, body.show_grid, hosted),
                     )
                 }
                 Err(e) => send_error(&mut stream, 400, &e),
@@ -354,16 +425,15 @@ fn handle_connection(
             let name = body.name.unwrap_or_else(|| slug.clone());
             match import_spice(&body.content, &slug, &name) {
                 Ok(schem) => {
-                    let mut hist = history.lock().unwrap();
-                    if let Some(prev) = hist.current.clone() {
-                        hist.record_before_change(prev, schem.clone());
+                    if let Some(prev) = live.current() {
+                        live.commit(prev, schem.clone());
                     } else {
-                        hist.set_initial(schem.clone());
+                        live.set_initial(schem.clone());
                     }
                     send_json(
                         &mut stream,
                         200,
-                        &build_render_payload(&schem, body.show_grid, true, Some(&hist)),
+                        &payload(live, &schem, body.show_grid, hosted),
                     )
                 }
                 Err(e) => send_error(&mut stream, 400, &e),
@@ -385,16 +455,15 @@ fn handle_connection(
                 .filter(|s| !s.trim().is_empty())
                 .unwrap_or_else(|| "Untitled Schematic".into());
             let schem = Schematic::blank(slug, name);
-            let mut hist = history.lock().unwrap();
-            if let Some(prev) = hist.current.clone() {
-                hist.record_before_change(prev, schem.clone());
+            if let Some(prev) = live.current() {
+                live.commit(prev, schem.clone());
             } else {
-                hist.set_initial(schem.clone());
+                live.set_initial(schem.clone());
             }
             send_json(
                 &mut stream,
                 200,
-                &build_render_payload(&schem, body.show_grid, true, Some(&hist)),
+                &payload(live, &schem, body.show_grid, hosted),
             )
         }
         ("POST", "/api/export-spice") => {
@@ -435,16 +504,15 @@ fn handle_connection(
             let is_noop = matches!(body.action, MutationOp::Reroute);
             let before = body.schematic.clone();
             apply_mutation(&mut body.schematic, body.action);
-            let mut hist = history.lock().unwrap();
             if !is_noop {
-                hist.record_before_change(before, body.schematic.clone());
+                live.commit(before, body.schematic.clone());
             } else {
-                hist.current = Some(body.schematic.clone());
+                live.replace(body.schematic.clone());
             }
             send_json(
                 &mut stream,
                 200,
-                &build_render_payload(&body.schematic, body.show_grid, true, Some(&hist)),
+                &payload(live, &body.schematic, body.show_grid, hosted),
             )
         }
         ("POST", "/api/autoplace") => {
@@ -454,38 +522,35 @@ fn handle_connection(
             };
             let before = body.schematic.clone();
             auto_place(&mut body.schematic);
-            let mut hist = history.lock().unwrap();
-            hist.record_before_change(before, body.schematic.clone());
+            live.commit(before, body.schematic.clone());
             send_json(
                 &mut stream,
                 200,
-                &build_render_payload(&body.schematic, body.show_grid, true, Some(&hist)),
+                &payload(live, &body.schematic, body.show_grid, hosted),
             )
         }
         ("POST", "/api/undo") => {
             let body: HistoryReq =
                 serde_json::from_slice(&req.body).unwrap_or(HistoryReq { show_grid: true });
-            let mut hist = history.lock().unwrap();
-            let Some(prev) = hist.undo() else {
+            let Some(prev) = live.undo() else {
                 return send_error(&mut stream, 400, "Nothing to undo");
             };
             send_json(
                 &mut stream,
                 200,
-                &build_render_payload(&prev, body.show_grid, true, Some(&hist)),
+                &payload(live, &prev, body.show_grid, hosted),
             )
         }
         ("POST", "/api/redo") => {
             let body: HistoryReq =
                 serde_json::from_slice(&req.body).unwrap_or(HistoryReq { show_grid: true });
-            let mut hist = history.lock().unwrap();
-            let Some(next) = hist.redo() else {
+            let Some(next) = live.redo() else {
                 return send_error(&mut stream, 400, "Nothing to redo");
             };
             send_json(
                 &mut stream,
                 200,
-                &build_render_payload(&next, body.show_grid, true, Some(&hist)),
+                &payload(live, &next, body.show_grid, hosted),
             )
         }
         ("POST", "/api/save") => {
@@ -527,6 +592,37 @@ fn handle_connection(
                 saved.push(kf_rel);
             }
             send_json(&mut stream, 200, &serde_json::json!({ "saved": saved }))
+        }
+        ("GET", "/api/live") => send_json(
+            &mut stream,
+            200,
+            &serde_json::json!({ "version": live.version(), "live": hosted }),
+        ),
+        ("GET", "/api/notes") => send_json(
+            &mut stream,
+            200,
+            &serde_json::json!({ "notes": live.notes(true) }),
+        ),
+        ("POST", "/api/notes") => {
+            let body: NoteReq = match serde_json::from_slice(&req.body) {
+                Ok(b) => b,
+                Err(e) => return send_error(&mut stream, 400, &format!("Invalid JSON: {e}")),
+            };
+            if body.text.trim().is_empty() {
+                return send_error(&mut stream, 400, "Empty note");
+            }
+            let note = live.add_note(body.gx, body.gy, body.target, body.text);
+            send_json(&mut stream, 200, &serde_json::json!({ "note": note }))
+        }
+        ("POST", "/api/notes/resolve") => {
+            let body: ResolveReq = match serde_json::from_slice(&req.body) {
+                Ok(b) => b,
+                Err(e) => return send_error(&mut stream, 400, &format!("Invalid JSON: {e}")),
+            };
+            if !live.resolve_note(body.id, body.reply) {
+                return send_error(&mut stream, 404, "No such note");
+            }
+            send_json(&mut stream, 200, &serde_json::json!({ "ok": true }))
         }
         ("GET", p) if p.starts_with("/katex/") => {
             let rel = p.trim_start_matches("/katex/");

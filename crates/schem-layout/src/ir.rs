@@ -194,6 +194,25 @@ pub enum PortSide {
     Left,
 }
 
+/// Signal direction of an external port: drawn as a circle (none), a pentagon pointing into the
+/// circuit (input) or a diamond (output).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PortDir {
+    #[default]
+    None,
+    #[serde(alias = "in")]
+    Input,
+    #[serde(alias = "out")]
+    Output,
+}
+
+impl PortDir {
+    pub fn is_none(&self) -> bool {
+        *self == PortDir::None
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CrossingStyle {
@@ -263,6 +282,9 @@ pub struct Component {
     /// Optional boundary assignment for external ports (`Free`, `Top`, `Right`, `Bottom`, `Left`).
     #[serde(default)]
     pub port_side: PortSide,
+    /// Input / output marking for ports (changes the symbol only).
+    #[serde(default, skip_serializing_if = "PortDir::is_none")]
+    pub port_dir: PortDir,
     /// Electrical / SPICE attributes (e.g. `W=2u`, `L=180n`, `value=0.9`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub params: BTreeMap<String, String>,
@@ -324,6 +346,52 @@ pub struct Net {
     /// Legacy full-route pin (kept optional for backward compatibility with older JSON files).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pinned_route: Option<NetRoute>,
+    /// Legacy spelling of `draw: virtual` (still read; `draw_mode()` folds it in).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub label_only: bool,
+    /// How the net is drawn: `auto` (the optimizer may cut it), `drawn` (always wired) or
+    /// `virtual` (no wires: a labelled stub per pin, connectivity unchanged).
+    #[serde(default, skip_serializing_if = "NetDraw::is_auto")]
+    pub draw: NetDraw,
+    /// Pin groups chosen by the cut optimizer for an `auto` net: each group is wired on its own
+    /// and labelled with the net name. Empty = drawn whole.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cuts: Vec<Vec<PinRef>>,
+}
+
+/// Drawing mode of a net (see [`Net::draw`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NetDraw {
+    #[default]
+    Auto,
+    Drawn,
+    #[serde(alias = "label_only")]
+    Virtual,
+}
+
+impl NetDraw {
+    pub fn is_auto(&self) -> bool {
+        *self == NetDraw::Auto
+    }
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            NetDraw::Auto => "auto",
+            NetDraw::Drawn => "drawn",
+            NetDraw::Virtual => "virtual",
+        }
+    }
+}
+
+impl Net {
+    /// Effective drawing mode (`label_only` counts as `virtual`).
+    pub fn draw_mode(&self) -> NetDraw {
+        if self.label_only {
+            NetDraw::Virtual
+        } else {
+            self.draw
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -375,6 +443,104 @@ pub struct RenderOptions {
     /// Maximum number of unrelated parallel tracks per empty grid cell channel.
     #[serde(default = "default_channel_cap")]
     pub default_channel_cap: usize,
+    /// Draw ports marked input/output as a pentagon/diamond (off: every port is a plain circle).
+    #[serde(default = "default_true")]
+    pub port_dir_symbols: bool,
+    /// Weights of the net-cut optimizer.
+    #[serde(default)]
+    pub cut_weights: CutWeights,
+    /// Weights of the auto-placer's cost function.
+    #[serde(default)]
+    pub place_weights: PlaceWeights,
+}
+
+/// Terms of the auto-placer's cost (simulated annealing minimises their weighted sum).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PlaceWeights {
+    /// Half-perimeter wire length per net part.
+    pub wirelength: f32,
+    /// Estimated crossings (pairs of net boxes crossing like a plus sign).
+    pub crossing: f32,
+    /// PMOS sitting level with or below an NMOS it shares a drain net with.
+    pub pmos_above: f32,
+    /// Horizontal offset between such a PMOS and NMOS (per cell).
+    pub drain_align: f32,
+    /// Series stack links (two channel terminals on one net): horizontal offset per cell.
+    pub series_dx: f32,
+    /// ... and vertical gap beyond one cell, per cell.
+    pub series_dy: f32,
+    /// Bounding-box area per cell².
+    pub area: f32,
+    /// Matched pairs (current mirror, differential pair) not in one row, per cell.
+    pub pair_row: f32,
+    /// Matched pair facing the wrong way (mirror gates should face each other, differential pair
+    /// gates face outward), per device.
+    pub pair_orient: f32,
+    /// Matched pair spacing differing from 3 cells, per cell.
+    pub pair_gap: f32,
+    /// Stacked pairs (e.g. mirror load over differential pair) off a common axis, per cell.
+    pub pair_axis: f32,
+    /// Stacked pairs wired crosswise (left to right).
+    pub pair_cross: f32,
+    /// Tail device off its differential pair's axis, per cell.
+    pub tail_center: f32,
+    /// VDD-tied parts below the top row / ground-tied parts above the bottom row, per cell.
+    pub supply_row: f32,
+    /// Two pins of different nets on the same grid point.
+    pub pin_clash: f32,
+}
+
+impl Default for PlaceWeights {
+    fn default() -> Self {
+        Self {
+            wirelength: 1.4,
+            crossing: 18.0,
+            pmos_above: 24.0,
+            drain_align: 2.5,
+            series_dx: 3.0,
+            series_dy: 1.5,
+            area: 0.0,
+            pair_row: 6.0,
+            pair_orient: 6.0,
+            pair_gap: 0.5,
+            pair_axis: 6.0,
+            pair_cross: 6.0,
+            tail_center: 0.75,
+            supply_row: 2.0,
+            pin_clash: 20.0,
+        }
+    }
+}
+
+/// Penalties the net-cut optimizer trades off. A drawing scores
+/// `crossing·crossings + cut·breaks + length·wire length + bend·bends` (a net drawn in k parts has
+/// k-1 breaks); a cut is taken when it lowers the score by more than `min_gain`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CutWeights {
+    /// Let auto-placement cut `auto` nets.
+    pub auto_cut: bool,
+    pub crossing: f32,
+    /// Per break (a net drawn in k parts has k-1).
+    pub cut: f32,
+    /// Per grid cell of wire.
+    pub length: f32,
+    pub bend: f32,
+    pub min_gain: f32,
+}
+
+impl Default for CutWeights {
+    fn default() -> Self {
+        Self {
+            auto_cut: true,
+            crossing: 1.0,
+            cut: 1.5,
+            length: 0.02,
+            bend: 0.1,
+            min_gain: 0.25,
+        }
+    }
 }
 
 fn default_true() -> bool {
@@ -402,6 +568,9 @@ impl Default for RenderOptions {
             track_pitch_px: default_track_pitch(),
             hop_radius_px: default_hop_radius(),
             default_channel_cap: default_channel_cap(),
+            port_dir_symbols: true,
+            cut_weights: CutWeights::default(),
+            place_weights: PlaceWeights::default(),
         }
     }
 }
@@ -521,6 +690,7 @@ impl Schematic {
                     label_tex: r"V_{\mathrm{in}}".into(),
                     label_offset: None,
                     port_side: PortSide::Free,
+                    port_dir: Default::default(),
                     params: vin_params,
                     block_pins: Vec::new(),
                     locked: false,
@@ -535,6 +705,7 @@ impl Schematic {
                     label_tex: String::new(),
                     label_offset: None,
                     port_side: PortSide::Free,
+                    port_dir: Default::default(),
                     params: BTreeMap::new(),
                     block_pins: Vec::new(),
                     locked: false,
@@ -549,6 +720,7 @@ impl Schematic {
                     label_tex: r"M_p".into(),
                     label_offset: None,
                     port_side: PortSide::Free,
+                    port_dir: Default::default(),
                     params: mp_params,
                     block_pins: Vec::new(),
                     locked: false,
@@ -563,6 +735,7 @@ impl Schematic {
                     label_tex: r"M_n".into(),
                     label_offset: None,
                     port_side: PortSide::Free,
+                    port_dir: Default::default(),
                     params: mn_params,
                     block_pins: Vec::new(),
                     locked: false,
@@ -577,6 +750,7 @@ impl Schematic {
                     label_tex: r"V_{\mathrm{DD}}".into(),
                     label_offset: None,
                     port_side: PortSide::Free,
+                    port_dir: Default::default(),
                     params: BTreeMap::new(),
                     block_pins: Vec::new(),
                     locked: false,
@@ -591,6 +765,7 @@ impl Schematic {
                     label_tex: String::new(),
                     label_offset: None,
                     port_side: PortSide::Free,
+                    port_dir: Default::default(),
                     params: BTreeMap::new(),
                     block_pins: Vec::new(),
                     locked: false,
@@ -605,6 +780,7 @@ impl Schematic {
                     label_tex: "x".into(),
                     label_offset: Some([0.0, 18.0]),
                     port_side: PortSide::Free,
+                    port_dir: Default::default(),
                     params: BTreeMap::new(),
                     block_pins: Vec::new(),
                     locked: false,
@@ -619,6 +795,7 @@ impl Schematic {
                     label_tex: "y".into(),
                     label_offset: Some([18.0, 0.0]),
                     port_side: PortSide::Right,
+                    port_dir: Default::default(),
                     params: BTreeMap::new(),
                     block_pins: Vec::new(),
                     locked: false,
@@ -633,6 +810,9 @@ impl Schematic {
                     bus: None,
                     waypoints: Vec::new(),
                     pinned_route: None,
+                    label_only: false,
+                    draw: Default::default(),
+                    cuts: Vec::new(),
                 },
                 Net {
                     id: "n_x".into(),
@@ -647,6 +827,9 @@ impl Schematic {
                     bus: None,
                     waypoints: Vec::new(),
                     pinned_route: None,
+                    label_only: false,
+                    draw: Default::default(),
+                    cuts: Vec::new(),
                 },
                 Net {
                     id: "n_vdd".into(),
@@ -656,6 +839,9 @@ impl Schematic {
                     bus: None,
                     waypoints: Vec::new(),
                     pinned_route: None,
+                    label_only: false,
+                    draw: Default::default(),
+                    cuts: Vec::new(),
                 },
                 Net {
                     id: "n_y".into(),
@@ -669,6 +855,9 @@ impl Schematic {
                     bus: None,
                     waypoints: Vec::new(),
                     pinned_route: None,
+                    label_only: false,
+                    draw: Default::default(),
+                    cuts: Vec::new(),
                 },
                 Net {
                     id: "n_gnd_n".into(),
@@ -678,6 +867,9 @@ impl Schematic {
                     bus: None,
                     waypoints: Vec::new(),
                     pinned_route: None,
+                    label_only: false,
+                    draw: Default::default(),
+                    cuts: Vec::new(),
                 },
             ],
             probes: Vec::new(),

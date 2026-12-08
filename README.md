@@ -39,6 +39,9 @@ schem init-inverter [-o circuits/inverter.schematic.json]
 schem import <input.sch|input.sp> [--xschem|--spice] [--slug <slug>] [--name <title>] [-o out.schematic.json]
 schem autoplace <in.schematic.json> [-o out.schematic.json]
 schem route <in.schematic.json> [--hops]
+schem check <in.schematic.json>          # layout issues as JSON, exit 1 on errors
+schem cut <in.schematic.json> [-o out.json] # let the optimizer cut auto nets into labelled parts
+schem bench bench/ [--weights w.json] [--render out/] [--tune rounds]  # auto-place vs. textbook references
 schem render <in.schematic.json> -o <output-prefix> [--hops] [--grid]
 schem export-spice <in.schematic.json> [-o out.sp]
 schem render-widget <spec-or-schematic.json> [-o out.html]
@@ -59,17 +62,36 @@ Stdio JSON-RPC 2.0 server (with `ui://schem/viewer.html` MCP App support). One s
 | --- | --- |
 | `list_symbols` | Symbol kinds, pins, footprints (incl. `module`). |
 | `build_circuit` | Start a session from a compact spec. Components without `gx`/`gy` are auto-placed around the placed (held) ones; inputs go left, outputs right, VDD/GND get local symbols. `module` components take `pins: {left, right, top, bottom}`; any component may set `locked: true`. |
-| `import_circuit` | Start a session from xschem `.sch` / SPICE `.sp` / schematic JSON. |
-| `edit_circuit` | Apply an `actions` array (`move`, `add_comp`, `set_locked`, `set_module_pins`, …) as one undo step. |
+| `import_circuit` | Start a session from xschem `.sch`, SPICE `.sp` or a saved `.schematic.json` (`format: json`). |
+| `edit_circuit` | Apply an `actions` array (`move`, `add_comp`, `set_locked`, `set_module_pins`, `set_net_draw`, `set_cut_weights`, `optimize_cuts`, `set_port_dir`, `set_label_side`, …) as one undo step. |
 | `autoplace_circuit` | Re-place everything not locked (optional `hold` list). |
 | `undo` / `redo` | Session history. |
 | `get_circuit` | Full schematic JSON (`include_routing` for wires). |
-| `check_layout` | Lint: unwired pins, overlaps, clipped/overlapping labels, labels on wires, near-parallel wires of different nets, crossings. |
+| `check_layout` | Lint: unwired pins, overlapping parts, supply/port symbols on top of each other or on foreign pins, wires of different nets touching on one line, clipped/overlapping labels, labels on wires, near-parallel wires of different nets, wires running through a symbol body, pins entered from behind, crossings. |
+| `get_routes` | Per-net wire polylines in grid coordinates with length, bends and crossings, worst first (`nets`, `limit`). |
+| `inspect_point` | What is at grid point(s): bodies, pins (with nets), wires, labels. |
+| `get_labels` | Every placed label with centre and half-size in grid units and its px offset. |
+| `open_editor` | Host the browser editor on this MCP session (default port 4177): both sides share one circuit and undo history, the editor follows MCP edits live. |
+| `get_notes` / `resolve_note` | Notes the user dropped with the editor's Note tool (N), and replying to them. |
 | `render_png` | PNG returned as an image (and written to `path`, default `renders/<slug>.png`); `values` bake key values (e.g. `{"v(F)":1}`) into the picture. |
 | `render_svg` | Same, as SVG file (`inline: true` to return the text). |
 | `show_circuit` | Interactive viewer widget (MCP App). |
 | `export_gizmo` | Write `.svg` + `.keyframes.json` (optional `dir`). |
 | `export_spice` | Write the SPICE netlist (optional `path`). |
+
+Ports take `dir`: `input` draws a pentagon whose tip sits on the pin and points into the circuit, `output` a diamond, `none` (default) the plain circle; `set_port_dir` changes it and `port_symbols: false` / `set_port_symbols` turns the shapes off. Ports with a `port_side` sit on that edge of the drawing (free ports get one on auto-place: inputs left, outputs right).
+
+Nets have a drawing mode, `draw`: `auto` (default), `drawn` (always one wire) or `virtual` (no wires, a labelled stub per pin; `label_only: true` is the same). After auto-placement, `auto` nets may be **cut** into parts that are wired separately; every part of a cut net carries the net label (on its longest straight run, or on a stub for a lone pin; parts holding a port or supply symbol are named by it). The cut optimizer (`crates/schem-layout/src/routing/cuts.rs`) scores a drawing as `crossing·crossings + cut·breaks + length·cells + bend·bends` (a net in k parts has k−1 breaks), builds candidates by dropping the 1–3 longest edges of the net's pin spanning tree (or cutting every pin apart), re-routes each and greedily applies the best one while the score drops by more than `min_gain`. Nets with waypoints, locked routes or bus marks are never cut. Weights live in `options.cut_weights` (`set_cut_weights`, the editor's ⚙ Optimizer menu on the Nets header); `optimize_cuts` or `schem cut <file>` re-runs it.
+
+Auto-placement is simulated annealing over a weighted cost (`options.place_weights`, `PlaceWeights` in `ir.rs`): wirelength, crossings, PMOS above NMOS, drain alignment, series stacks, plus recognised device structures — current mirrors (gates facing each other), differential pairs (gates outward, tail centred below), parallel pairs (NAND pull-up / NOR pull-down side by side), stacked pairs sharing an axis, VDD/GND-tied parts on the top/bottom row, and no two pins of different nets on one point. Logic gates and amplifiers are never mirrored, so signals flow left to right. Set the weights with `set_place_weights {weights:{...}, reset?}` or the ⚙ Optimizer menu. The defaults were tuned with `schem bench` against hand-drawn textbook layouts in `bench/` (inverter, NAND/NOR, mirrors, diff pair, 5T OTA, Miller OTA, CS amp, follower, SR latch, TG mux): it scores each auto-placement by relative position and orientation of device pairs versus the reference, and `--tune` runs a coordinate search over the weights. Wires never pass through a MOS gate/channel.
+
+The wire router lives in `crates/schem-layout/src/routing/`: `WireRouter` is the engine interface (grid bounds + edge rules + one task per set of terminals in, edges per task out), `NegotiatedAStar` the default engine, `fragments.rs` decides what is wired together; `router.rs` only builds the tasks and assembles pixel geometry, so a new engine can be dropped in without touching placement, rendering or the editor.
+
+Nets can be `label_only` (with an optional TeX `label`): no wires, each pin gets a short stub with the net label; free ports on such a net are wired straight to their nearest pin, edge ports are not (their symbol and name at the edge stand in, like a split net). Use it for clocks and enables shared by many parts. Labels are TeX everywhere: KaTeX in the editor, and a built-in converter (sub/superscripts, `\mathrm`, `\overline`, Greek) for SVG/PNG and the viewer widgets.
+
+Summaries list pin positions per part (`Ma nmos @(12,6) | g(12,7) d(13,6) s(13,8)`) and a `server` block with version, build time and `stale: true` when the installed binary is newer than the running process (reconnect then). Grid renders carry gx/gy axis numbers.
+
+The editor shows layout issues as circles on the schematic plus a list, the grid coordinate and pin/net under the cursor in the footer, and a "Labels only" toggle in the net inspector.
 
 Values set via `values` persist in the session until `reset_values`; they only affect previews, the exported gizmo stays state-free (the driver page sets keys at runtime).
 

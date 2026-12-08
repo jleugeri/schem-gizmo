@@ -237,7 +237,9 @@ pub fn tex_to_svg_tspans(tex: &str, font_size: f32) -> (String, f32) {
         if r.st.over {
             attrs.push_str(" text-decoration=\"overline\"");
         }
-        out.push_str(&format!("<tspan{attrs}>{}</tspan>", esc(&r.text)));
+        // Non-breaking spaces: SVG renderers collapse plain spaces at tspan boundaries.
+        let text = esc(&r.text).replace(' ', "\u{a0}");
+        out.push_str(&format!("<tspan{attrs}>{text}</tspan>"));
         cur = target;
     }
     (out, cur)
@@ -300,7 +302,7 @@ mod tests {
         assert!((res - 4.16).abs() < 0.01);
         let (m, res) = tex_to_svg_tspans(r"\bar{x}_i y", 13.0);
         assert!(m.contains("overline"));
-        assert!(m.ends_with(r#"<tspan dy="-4.16"> y</tspan>"#), "{m}");
+        assert!(m.ends_with("<tspan dy=\"-4.16\">\u{a0}y</tspan>"), "{m}");
         assert_eq!(res, 0.0);
     }
 }

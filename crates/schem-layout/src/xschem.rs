@@ -417,6 +417,7 @@ pub fn import_xschem(sch_text: &str, slug: &str, name: &str) -> Result<Schematic
             label_tex,
             label_offset: None,
             port_side: port_side_for_xschem_sym(&inst.sym),
+            port_dir: Default::default(),
             params,
             block_pins: Vec::new(),
             locked: false,
@@ -511,6 +512,9 @@ pub fn import_xschem(sch_text: &str, slug: &str, name: &str) -> Result<Schematic
             bus: None,
             waypoints: Vec::new(),
             pinned_route: None,
+            label_only: false,
+            draw: Default::default(),
+            cuts: Vec::new(),
         });
     }
 

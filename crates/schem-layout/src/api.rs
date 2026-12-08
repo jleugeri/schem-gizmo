@@ -13,8 +13,8 @@ use serde_json::Value as JsonValue;
 
 use crate::grid::{is_footprint_free, nearest_legal_pos};
 use crate::ir::{
-    BlockPin, BusSpec, Component, ComponentKind, CrossingStyle, GridPoint, Net, PinRef, PortSide,
-    Probe, ProbeKind, RenderOptions, Schematic,
+    BlockPin, BusSpec, Component, ComponentKind, CrossingStyle, GridPoint, Net, NetDraw, PinRef,
+    PortDir, PortSide, Probe, ProbeKind, RenderOptions, Schematic,
 };
 use crate::placer::{auto_place_holding, localize_supplies, snap_supplies_and_ports};
 use crate::router::route_schematic;
@@ -68,6 +68,54 @@ pub enum MutationOp {
     ClearNetWaypoints {
         net_id: String,
     },
+    /// Put a component's label on one side of its symbol: `left`, `right`, `above`, `below`
+    /// (or `auto` to clear a pinned offset).
+    SetLabelSide {
+        id: String,
+        side: String,
+    },
+    SetNetLabelOnly {
+        net_id: String,
+        label_only: bool,
+    },
+    /// `auto` (optimizer may cut), `drawn` (always wired) or `virtual` (labels only).
+    SetNetDraw {
+        net_id: String,
+        draw: NetDraw,
+    },
+    /// Change cut-optimizer weights (omitted fields keep their value).
+    SetCutWeights {
+        #[serde(default)]
+        auto_cut: Option<bool>,
+        #[serde(default)]
+        crossing: Option<f32>,
+        #[serde(default)]
+        cut: Option<f32>,
+        #[serde(default)]
+        length: Option<f32>,
+        #[serde(default)]
+        bend: Option<f32>,
+        #[serde(default)]
+        min_gain: Option<f32>,
+    },
+    /// Re-run the cut optimizer on every `auto` net.
+    OptimizeCuts,
+    /// Slide unlocked ports along their side so their first wire runs straight.
+    StraightenPorts,
+    /// Set auto-placement penalties by name (`crossing`, `pmos_above`, `pair_gap`, ... see
+    /// `PlaceWeights`); unknown names and negative values are ignored. `reset` restores the
+    /// defaults first.
+    SetPlaceWeights {
+        #[serde(default)]
+        weights: std::collections::BTreeMap<String, f32>,
+        #[serde(default)]
+        reset: bool,
+    },
+    /// Mark a port as `input` (pentagon), `output` (diamond) or `none` (circle).
+    SetPortDir {
+        id: String,
+        dir: PortDir,
+    },
     ToggleBusNet {
         net_id: String,
         #[serde(default)]
@@ -78,6 +126,10 @@ pub enum MutationOp {
     },
     SetAlignSupplies {
         align: bool,
+    },
+    /// Draw input/output ports with their pentagon/diamond symbols (`false`: all plain circles).
+    SetPortSymbols {
+        enabled: bool,
     },
     AddProbe {
         kind: ProbeKind,
@@ -114,6 +166,8 @@ pub enum MutationOp {
         label_tex: Option<String>,
         #[serde(default)]
         port_side: PortSide,
+        #[serde(default)]
+        port_dir: PortDir,
         #[serde(default)]
         block_pins: Vec<BlockPin>,
         #[serde(default)]
@@ -176,6 +230,7 @@ impl MutationOp {
         "toggle_bus_net",
         "set_crossing_style",
         "set_align_supplies",
+        "set_port_symbols",
         "add_probe",
         "remove_probe",
         "update_probe",
@@ -189,6 +244,14 @@ impl MutationOp {
         "set_comp_param",
         "set_module_pins",
         "set_locked",
+        "set_net_label_only",
+        "set_net_draw",
+        "set_cut_weights",
+        "set_place_weights",
+        "straighten_ports",
+        "optimize_cuts",
+        "set_label_side",
+        "set_port_dir",
         "reroute",
     ];
 }
@@ -366,6 +429,99 @@ pub fn apply_mutation(schem: &mut Schematic, op: MutationOp) {
                 n.pinned_route = None;
             }
         }
+        MutationOp::SetLabelSide { id, side } => {
+            if let Some(c) = schem.component(&id).cloned() {
+                let cell = schem.options.cell_px;
+                let plain = crate::texsvg::tex_to_plain(&c.label_tex);
+                let (hw, hh) = crate::svg_emit::comp_label_half_size(&plain);
+                let (w, h) = c.footprint();
+                let (bw, bh) = if w > 0 && h > 0 {
+                    (w as f32 * 0.5 * cell - 8.0, h as f32 * 0.5 * cell - 8.0)
+                } else {
+                    (6.0, 6.0)
+                };
+                let off = match side.as_str() {
+                    "left" => Some([-(bw + hw + 4.0), 0.0]),
+                    "right" => Some([bw + hw + 4.0, 0.0]),
+                    "above" | "top" => Some([0.0, -(bh + hh + 4.0)]),
+                    "below" | "bottom" => Some([0.0, bh + hh + 4.0]),
+                    _ => None,
+                };
+                if let Some(cm) = schem.component_mut(&id) {
+                    cm.label_offset = off;
+                }
+            }
+        }
+        MutationOp::SetPortDir { id, dir } => {
+            if let Some(c) = schem.component_mut(&id) {
+                c.port_dir = dir;
+            }
+        }
+        MutationOp::SetNetLabelOnly { net_id, label_only } => {
+            if let Some(n) = schem.net_mut(&net_id) {
+                n.label_only = false;
+                n.draw = if label_only {
+                    NetDraw::Virtual
+                } else {
+                    NetDraw::Auto
+                };
+                n.cuts.clear();
+            }
+        }
+        MutationOp::SetNetDraw { net_id, draw } => {
+            if let Some(n) = schem.net_mut(&net_id) {
+                n.label_only = false;
+                n.draw = draw;
+                n.cuts.clear();
+            }
+        }
+        MutationOp::SetCutWeights {
+            auto_cut,
+            crossing,
+            cut,
+            length,
+            bend,
+            min_gain,
+        } => {
+            let w = &mut schem.options.cut_weights;
+            if let Some(v) = auto_cut {
+                w.auto_cut = v;
+            }
+            for (slot, v) in [
+                (&mut w.crossing, crossing),
+                (&mut w.cut, cut),
+                (&mut w.length, length),
+                (&mut w.bend, bend),
+                (&mut w.min_gain, min_gain),
+            ] {
+                if let Some(v) = v.filter(|v| v.is_finite() && *v >= 0.0) {
+                    *slot = v;
+                }
+            }
+        }
+        MutationOp::SetPlaceWeights { weights, reset } => {
+            if reset {
+                schem.options.place_weights = Default::default();
+            }
+            let mut v = serde_json::to_value(&schem.options.place_weights)
+                .unwrap_or(serde_json::Value::Null);
+            if let Some(obj) = v.as_object_mut() {
+                for (k, w) in weights {
+                    if obj.contains_key(&k) && w.is_finite() && w >= 0.0 {
+                        obj.insert(k, serde_json::json!(w));
+                    }
+                }
+            }
+            if let Ok(w) = serde_json::from_value(v) {
+                schem.options.place_weights = w;
+            }
+        }
+        MutationOp::StraightenPorts => {
+            crate::placer::straighten_ports(schem, &Default::default());
+        }
+        MutationOp::OptimizeCuts => {
+            crate::routing::cuts::optimize_cuts(schem);
+        }
         MutationOp::ToggleBusNet { net_id, width } => {
             if let Some(n) = schem.net_mut(&net_id) {
                 if n.bus.is_some() && width.is_none() {
@@ -378,6 +534,9 @@ pub fn apply_mutation(schem: &mut Schematic, op: MutationOp) {
         }
         MutationOp::SetCrossingStyle { style } => {
             schem.options.crossing_style = style;
+        }
+        MutationOp::SetPortSymbols { enabled } => {
+            schem.options.port_dir_symbols = enabled;
         }
         MutationOp::SetAlignSupplies { align } => {
             schem.options.align_local_supplies = align;
@@ -498,6 +657,7 @@ pub fn apply_mutation(schem: &mut Schematic, op: MutationOp) {
             flip,
             label_tex,
             port_side,
+            port_dir,
             block_pins,
             locked,
         } => {
@@ -534,6 +694,7 @@ pub fn apply_mutation(schem: &mut Schematic, op: MutationOp) {
                 label_tex: label_tex.unwrap_or(default_label),
                 label_offset: None,
                 port_side,
+                port_dir,
                 params: BTreeMap::new(),
                 block_pins: pins_for_block,
                 locked,
@@ -732,6 +893,9 @@ fn connect_pins_pair(schem: &mut Schematic, from: PinRef, to: PinRef) {
                 bus: None,
                 waypoints: Vec::new(),
                 pinned_route: None,
+                label_only: false,
+                draw: Default::default(),
+                cuts: Vec::new(),
             });
         }
     }
@@ -1003,6 +1167,9 @@ pub struct CompactCompSpec {
     pub flip: bool,
     #[serde(default)]
     pub port_side: PortSide,
+    /// Ports: `input`/`in`, `output`/`out` or `none` (default).
+    #[serde(default)]
+    pub dir: PortDir,
     /// Pin names per side for `module` components.
     #[serde(default)]
     pub pins: Option<ModulePinsSpec>,
@@ -1052,6 +1219,15 @@ pub struct CompactNetSpec {
     pub pins: Vec<String>,
     #[serde(default)]
     pub bus: Option<u32>,
+    /// Display label (TeX); defaults to the name.
+    #[serde(default)]
+    pub label: Option<String>,
+    /// Same as `draw: virtual`.
+    #[serde(default)]
+    pub label_only: bool,
+    /// `auto` (default; the optimizer may cut it), `drawn` or `virtual` (labels only).
+    #[serde(default)]
+    pub draw: NetDraw,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -1079,6 +1255,9 @@ pub struct CompactCircuitSpec {
     /// (only for supplies without an explicit position). Default `true`.
     #[serde(default = "default_true")]
     pub local_supplies: bool,
+    /// Draw input/output ports as pentagon/diamond (default `true`).
+    #[serde(default = "default_true")]
+    pub port_symbols: bool,
 }
 
 fn default_true() -> bool {
@@ -1145,6 +1324,7 @@ pub fn build_schematic_from_spec(spec: &CompactCircuitSpec) -> Result<Schematic,
                 }),
                 label_offset: None,
                 port_side: c.port_side,
+                port_dir: c.dir,
                 params: BTreeMap::new(),
                 block_pins,
                 locked: c.locked,
@@ -1169,11 +1349,18 @@ pub fn build_schematic_from_spec(spec: &CompactCircuitSpec) -> Result<Schematic,
         nets.push(Net {
             id: format!("n_{}", n.name),
             name: n.name.clone(),
-            label_tex: Some(n.name.clone()),
+            label_tex: Some(n.label.clone().unwrap_or_else(|| n.name.clone())),
             pins,
             bus,
             waypoints: Vec::new(),
             pinned_route: None,
+            label_only: false,
+            draw: if n.label_only {
+                NetDraw::Virtual
+            } else {
+                n.draw
+            },
+            cuts: Vec::new(),
         });
     }
 
@@ -1189,6 +1376,7 @@ pub fn build_schematic_from_spec(spec: &CompactCircuitSpec) -> Result<Schematic,
             } else {
                 CrossingStyle::Straight
             },
+            port_dir_symbols: spec.port_symbols,
             ..RenderOptions::default()
         },
     };
@@ -1464,4 +1652,65 @@ requestAnimationFrame(tick);
 </body>
 </html>"##
     )
+}
+
+#[cfg(test)]
+mod place_weight_tests {
+    use super::*;
+
+    #[test]
+    fn set_place_weights_merges_known_names_and_resets() {
+        let mut s = crate::ir::Schematic::inverter_example();
+        let op = |json: &str| serde_json::from_str::<MutationOp>(json).unwrap();
+        apply_mutation(
+            &mut s,
+            op(r#"{"op":"set_place_weights","weights":{"crossing":3,"bogus":1,"pair_gap":-2}}"#),
+        );
+        let d = crate::ir::PlaceWeights::default();
+        assert_eq!(s.options.place_weights.crossing, 3.0);
+        assert_eq!(s.options.place_weights.pair_gap, d.pair_gap);
+        apply_mutation(&mut s, op(r#"{"op":"set_place_weights","reset":true}"#));
+        assert_eq!(s.options.place_weights, d);
+    }
+
+    #[test]
+    fn input_port_is_straightened_and_wired_only_from_its_tip() {
+        let mut s = crate::ir::Schematic::inverter_example();
+        let i = s.components.iter().position(|c| c.id == "port_x").unwrap();
+        s.components[i].port_dir = crate::ir::PortDir::Input;
+        s.components[i].port_side = crate::ir::PortSide::Left;
+        // Push the port off the gate row and well to the left.
+        s.components[i].gx -= 3;
+        s.components[i].gy += 2;
+        apply_mutation(&mut s, MutationOp::StraightenPorts);
+        let port = s.components[i].clone();
+        let routed = crate::router::route_schematic(&s);
+        let net = s.net_for_pin("port_x", "p").unwrap().id.clone();
+        let rn = routed.nets.iter().find(|n| n.net_id == net).unwrap();
+        let at = crate::ir::GridPoint::new(port.gx, port.gy);
+        let leaving: Vec<_> = rn
+            .route
+            .segments
+            .iter()
+            .filter_map(|sg| {
+                if sg.a == at {
+                    Some(sg.b)
+                } else if sg.b == at {
+                    Some(sg.a)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert!(!leaving.is_empty());
+        assert!(leaving.iter().all(|q| q.y == at.y && q.x > at.x), "{leaving:?}");
+        let gate_rows: Vec<i32> = ["Mp", "Mn"]
+            .iter()
+            .filter_map(|id| s.component(id))
+            .flat_map(crate::symbols::all_component_pins)
+            .filter(|(p, _)| p == "g")
+            .map(|(_, q)| q.y)
+            .collect();
+        assert!(gate_rows.contains(&port.gy), "{gate_rows:?} vs {}", port.gy);
+    }
 }

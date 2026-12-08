@@ -1,0 +1,72 @@
+{
+ "name": "CMOS inverter",
+ "slug": "inverter",
+ "components": [
+  {
+   "id": "VDD",
+   "kind": "vdd"
+  },
+  {
+   "id": "GND",
+   "kind": "gnd"
+  },
+  {
+   "id": "Mp",
+   "kind": "pmos",
+   "gx": 4,
+   "gy": 2,
+   "label": "M_p"
+  },
+  {
+   "id": "Mn",
+   "kind": "nmos",
+   "gx": 4,
+   "gy": 5,
+   "label": "M_n"
+  },
+  {
+   "id": "IN",
+   "kind": "port",
+   "label": "V_{\\mathrm{in}}",
+   "dir": "input"
+  },
+  {
+   "id": "OUT",
+   "kind": "port",
+   "label": "V_{\\mathrm{out}}",
+   "dir": "output"
+  }
+ ],
+ "nets": [
+  {
+   "name": "vdd",
+   "pins": [
+    "VDD.p",
+    "Mp.s"
+   ]
+  },
+  {
+   "name": "gnd",
+   "pins": [
+    "GND.p",
+    "Mn.s"
+   ]
+  },
+  {
+   "name": "in",
+   "pins": [
+    "IN.p",
+    "Mp.g",
+    "Mn.g"
+   ]
+  },
+  {
+   "name": "out",
+   "pins": [
+    "Mp.d",
+    "Mn.d",
+    "OUT.p"
+   ]
+  }
+ ]
+}

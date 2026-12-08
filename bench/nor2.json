@@ -1,0 +1,102 @@
+{
+ "name": "CMOS NOR2",
+ "slug": "nor2",
+ "components": [
+  {
+   "id": "VDD",
+   "kind": "vdd"
+  },
+  {
+   "id": "GND",
+   "kind": "gnd"
+  },
+  {
+   "id": "Mpa",
+   "kind": "pmos",
+   "gx": 5,
+   "gy": 2
+  },
+  {
+   "id": "Mpb",
+   "kind": "pmos",
+   "gx": 5,
+   "gy": 5
+  },
+  {
+   "id": "Mna",
+   "kind": "nmos",
+   "gx": 2,
+   "gy": 8
+  },
+  {
+   "id": "Mnb",
+   "kind": "nmos",
+   "gx": 5,
+   "gy": 8
+  },
+  {
+   "id": "A",
+   "kind": "port",
+   "dir": "input"
+  },
+  {
+   "id": "B",
+   "kind": "port",
+   "dir": "input"
+  },
+  {
+   "id": "Y",
+   "kind": "port",
+   "dir": "output"
+  }
+ ],
+ "nets": [
+  {
+   "name": "vdd",
+   "pins": [
+    "VDD.p",
+    "Mpa.s"
+   ]
+  },
+  {
+   "name": "gnd",
+   "pins": [
+    "GND.p",
+    "Mna.s",
+    "Mnb.s"
+   ]
+  },
+  {
+   "name": "a",
+   "pins": [
+    "A.p",
+    "Mpa.g",
+    "Mna.g"
+   ]
+  },
+  {
+   "name": "b",
+   "pins": [
+    "B.p",
+    "Mpb.g",
+    "Mnb.g"
+   ]
+  },
+  {
+   "name": "m",
+   "pins": [
+    "Mpa.d",
+    "Mpb.s"
+   ]
+  },
+  {
+   "name": "y",
+   "pins": [
+    "Mpb.d",
+    "Mna.d",
+    "Mnb.d",
+    "Y.p"
+   ]
+  }
+ ]
+}
