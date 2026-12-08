@@ -1,6 +1,6 @@
 # cmos-gizmos (`schem`)
 
-Rust schematic layout engine, CLI, infinite-canvas browser editor, and MCP server for CMOS/analog/digital schematics. Exports CircuiTikZ-styled SVGs + SPICE-keyed `*.keyframes.json` assets (for [`gizmos`](../gizmos)) as well as standard SPICE `.sp` netlists.
+Rust schematic layout engine, CLI, infinite-canvas browser editor, and MCP server for CMOS/analog/digital schematics. Exports CircuiTikZ-styled gizmo views (`view.svg` + SPICE-keyed `keyframes.json`, for [`gizmos`](../gizmos)) as well as standard SPICE `.sp` netlists.
 
 ## Repository Layout
 
@@ -13,7 +13,7 @@ Rust schematic layout engine, CLI, infinite-canvas browser editor, and MCP serve
 | `scripts/` | `build-web.sh` (builds and `wasm-opt`-optimizes `schem-wasm` into `web/pkg/`). |
 | `symbols/` | CircuiTikZ vector symbol library (`circuitikz_common.svg`). |
 | `circuits/` | Saved `.schematic.json` project files and example `.sch` input. |
-| `assets/` | Rendered `.svg` and `.keyframes.json` outputs. |
+| `assets/` | Exported gizmo view folders: `assets/<slug>/view.svg` + `keyframes.json`. |
 
 ## Install
 
@@ -29,7 +29,7 @@ schem editor [workspace-dir] [--port 4176]
 
 Open `http://127.0.0.1:4176/` in a browser:
 
-- **Files (`File ▾`)**: Create a blank schematic, open/save `.schematic.json` project files (layout, netlist, and probes) + export tight-bounding-box `.svg` + `.keyframes.json`, import `.sp`/`.cir`/`.sch`, or export a SPICE `.sp` netlist.
+- **Files (`File ▾`)**: Create a blank schematic, open/save `.schematic.json` project files (layout, netlist, and probes) + export a gizmo view folder (tight-bounding-box `view.svg` + `keyframes.json`), import `.sp`/`.cir`/`.sch`, or export a SPICE `.sp` netlist.
 - **Infinite Canvas**: Pan by dragging empty background (or wheel / Space+drag), zoom with `Ctrl/Cmd+wheel` or the floating bottom-right zoom controls.
 - **Place & Edit (`+ Add ▾`)**: Place transistors, passives, sources, logic gates, ports, supplies, or configurable `Module` boxes (pins per side); hover a part and click its padlock to lock it against Auto-Place; drag ghosts snap to unoccupied grid cells; edit `W`/`L`/`value`/`model` parameters and custom block pins in the sidebar.
 - **Wiring & Auto-Connect**: Click any unselected pin to enter Wire Mode (`W`) with orthogonal/hopping preview (`Crossings: Hop`), or overlap two pins when placing/moving to auto-connect them. Press `Esc` to cancel any active menu, drag, placement, wire, or selection.
@@ -65,7 +65,7 @@ schem cut <in.schematic.json> [-o out.json] # let the optimizer cut auto nets in
 schem bench bench/ [--weights w.json] [--render out/] [--tune rounds]  # auto-place vs. textbook references
 schem build <spec.json> [-o out.schematic.json]   # compact spec (as for build_circuit) → placed schematic
 schem edit <in.schematic.json> '<op or [ops]>' [-o out]  # apply edit ops, e.g. {"op":"expand_module","id":"U1"}
-schem render <in.schematic.json> -o <output-prefix> [--hops] [--grid]
+schem render <in.schematic.json> [-o <view-dir>] [--hops] [--grid]   # -o writes view.svg + keyframes.json
 schem export-spice <in.schematic.json> [-o out.sp]
 schem render-widget <spec-or-schematic.json> [-o out.html]
 schem symbols
@@ -100,7 +100,7 @@ Stdio JSON-RPC 2.0 server. One schematic session per server; results are compact
 | `add_annotation` / `clear_annotations` | Pin notes / labels to the circuit (inline `$...$` TeX). Exported as overlay data in the gizmo keyframes, keyed `ann(<id>)` and `ann(<id>):active`, so steps can show and open them (gizmos `docs/annotations.md`). |
 | `render_png` | PNG returned as an image (and written to `path`, default `renders/<slug>.png`); `values` bake key values (e.g. `{"v(F)":1}`) into the picture. |
 | `render_svg` | Same, as SVG file (`inline: true` to return the text). |
-| `export_gizmo` | Write `.svg` + `.keyframes.json` (when probes exist, optional `dir`). |
+| `export_gizmo` | Write a gizmo view folder, `view.svg` + `keyframes.json` (default `assets/<slug>/`; `dir` names the folder, e.g. a gizmo project's `instances/<slug>/views/<slot>`). |
 | `export_spice` | Write the SPICE netlist (optional `path`). |
 
 Ports take `dir`: `input` draws a pentagon whose tip sits on the pin and points into the circuit, `output` a diamond, `none` (default) the plain circle; `set_port_dir` changes it and `port_symbols: false` / `set_port_symbols` turns the shapes off. Ports with a `port_side` sit on that edge of the drawing (free ports get one on auto-place: inputs left, outputs right).

@@ -155,10 +155,11 @@ async function apiPost(path, payload) {
         const slug = assets.slug || 'schematic';
         downloadTextFile(`${slug}.schematic.json`, assets.schematic_json, 'application/json;charset=utf-8');
         if (payload?.export_assets) {
-          downloadTextFile(`${slug}.svg`, assets.svg, 'image/svg+xml;charset=utf-8');
-          downloadTextFile(`${slug}.keyframes.json`, JSON.stringify(assets.keyframes, null, 2) + '\n', 'application/json;charset=utf-8');
+          // A gizmo view folder's two files (views/<slot>/view.svg + keyframes.json).
+          downloadTextFile('view.svg', assets.svg, 'image/svg+xml;charset=utf-8');
+          downloadTextFile('keyframes.json', JSON.stringify(assets.keyframes, null, 2) + '\n', 'application/json;charset=utf-8');
         }
-        return { saved: [`${slug}.schematic.json`, ...(payload?.export_assets ? [`${slug}.svg`, `${slug}.keyframes.json`] : [])] };
+        return { saved: [`${slug}.schematic.json`, ...(payload?.export_assets ? ['view.svg', 'keyframes.json'] : [])] };
       }
       default:
         throw new Error(`Unsupported WASM endpoint: ${path}`);

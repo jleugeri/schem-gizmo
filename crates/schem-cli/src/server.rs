@@ -691,19 +691,12 @@ fn handle_connection(
                 let routed = route_schematic(&body.schematic);
                 let clean_svg = render_svg_with_mode(&body.schematic, &routed, false, false);
                 let kf = generate_keyframes_json(&body.schematic, &routed);
-                let assets_dir = root.join("assets");
-                let _ = std::fs::create_dir_all(&assets_dir);
-                let svg_rel = format!("assets/{}.svg", body.schematic.slug);
-                let _ = std::fs::write(root.join(&svg_rel), clean_svg);
-                saved.push(svg_rel);
-                if kf["keys"].as_object().is_some_and(|m| !m.is_empty()) {
-                    let kf_rel = format!("assets/{}.keyframes.json", body.schematic.slug);
-                    let _ = std::fs::write(
-                        root.join(&kf_rel),
-                        serde_json::to_string_pretty(&kf).unwrap() + "\n",
-                    );
-                    saved.push(kf_rel);
+                let rel_dir = format!("assets/{}", body.schematic.slug);
+                if let Err(e) = crate::gizmo_view::write_view(&root.join(&rel_dir), &clean_svg, &kf) {
+                    return send_error(&mut stream, 400, &e);
                 }
+                saved.push(format!("{rel_dir}/view.svg"));
+                saved.push(format!("{rel_dir}/keyframes.json"));
             }
             send_json(&mut stream, 200, &serde_json::json!({ "saved": saved }))
         }

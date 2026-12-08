@@ -1,3 +1,4 @@
+mod gizmo_view;
 mod live;
 mod mcp;
 mod server;
@@ -28,7 +29,7 @@ Usage:
   schem edit <in.schematic.json> '<op json or [ops]>' [-o out.json] (apply edit ops, e.g. {{"op":"straighten_ports"}})
   schem bench <dir> [--weights w.json] [--render out_dir] [--tune rounds]
                                              (auto-place textbook circuits and compare with their reference layouts)
-  schem render <in.schematic.json> -o <output-prefix> [--hops] [--grid]
+  schem render <in.schematic.json> [-o <view-dir>] [--hops] [--grid]
   schem export-spice <in.schematic.json> [-o out.sp]
   schem render-widget <spec-or-schematic.json> [-o out.html]
   schem symbols
@@ -406,7 +407,7 @@ fn cmd_render(args: &[String]) -> Result<(), String> {
         return Err("Expected `<in.schematic.json>`".into());
     }
     let src = PathBuf::from(&args[0]);
-    let mut out_prefix: Option<PathBuf> = None;
+    let mut out_dir: Option<PathBuf> = None;
     let mut hops = false;
     let mut grid = false;
 
@@ -414,7 +415,7 @@ fn cmd_render(args: &[String]) -> Result<(), String> {
     while i < args.len() {
         match args[i].as_str() {
             "-o" | "--out" if i + 1 < args.len() => {
-                out_prefix = Some(PathBuf::from(&args[i + 1]));
+                out_dir = Some(PathBuf::from(&args[i + 1]));
                 i += 2;
             }
             "--hops" => {
@@ -438,22 +439,9 @@ fn cmd_render(args: &[String]) -> Result<(), String> {
     let svg = render_svg(&schem, &routed, grid);
     let kf = generate_keyframes_json(&schem, &routed);
 
-    if let Some(prefix) = out_prefix {
-        let svg_p = PathBuf::from(format!("{}.svg", prefix.display()));
-        let kf_p = PathBuf::from(format!("{}.keyframes.json", prefix.display()));
-        if let Some(p) = svg_p.parent()
-            && !p.as_os_str().is_empty()
-        {
-            fs::create_dir_all(p).map_err(|e| e.to_string())?;
-        }
-        fs::write(&svg_p, svg).map_err(|e| e.to_string())?;
-        if kf["keys"].as_object().is_some_and(|m| !m.is_empty()) {
-            fs::write(&kf_p, serde_json::to_string_pretty(&kf).unwrap() + "\n")
-                .map_err(|e| e.to_string())?;
-            println!("Rendered {} and {}", svg_p.display(), kf_p.display());
-        } else {
-            println!("Rendered {}", svg_p.display());
-        }
+    if let Some(dir) = out_dir {
+        let [svg_p, kf_p] = gizmo_view::write_view(&dir, &svg, &kf)?;
+        println!("Rendered {} and {}", svg_p.display(), kf_p.display());
     } else {
         print!("{svg}");
     }
@@ -824,8 +812,9 @@ mod parity_tests {
                 .len(),
             3
         );
-        assert!(root.join("gizmos/mcp-inv.svg").is_file());
-        assert!(root.join("gizmos/mcp-inv.keyframes.json").is_file());
+        assert!(root.join("gizmos/mcp-inv.schematic.json").is_file());
+        assert!(root.join("gizmos/view.svg").is_file());
+        assert!(root.join("gizmos/keyframes.json").is_file());
 
         // module with per-side pin lists
         let m = call(

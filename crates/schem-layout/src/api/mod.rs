@@ -875,10 +875,8 @@ fn apply_mutation_inner(schem: &mut Schematic, op: MutationOp) {
             }
         }
         MutationOp::DisconnectPin { pin } => {
-            for net in &mut schem.nets {
-                net.pins.retain(|pr| pr != &pin);
-            }
-            let valid_nets = prune_small_nets(schem);
+            let touched = strip_pins(schem, |pr| pr == &pin);
+            let valid_nets = prune_small_nets(schem, &touched);
             schem.probes.retain(|p| match &p.kind {
                 ProbeKind::Voltage { net_id } => valid_nets.contains(net_id),
                 ProbeKind::Current { comp_id, pin: pp } => {
@@ -933,11 +931,10 @@ fn apply_mutation_inner(schem: &mut Schematic, op: MutationOp) {
             } else {
                 return;
             }
-            for net in &mut schem.nets {
-                net.pins
-                    .retain(|pr| pr.comp != id || clean_pins.iter().any(|bp| bp.name == pr.pin));
-            }
-            let valid_nets = prune_small_nets(schem);
+            let touched = strip_pins(schem, |pr| {
+                pr.comp == id && !clean_pins.iter().any(|bp| bp.name == pr.pin)
+            });
+            let valid_nets = prune_small_nets(schem, &touched);
             schem.probes.retain(|p| match &p.kind {
                 ProbeKind::Voltage { net_id } => valid_nets.contains(net_id),
                 ProbeKind::Current { comp_id, pin } if comp_id == &id && pin != "thru" => {
@@ -1003,10 +1000,8 @@ fn connect_pins_pair(schem: &mut Schematic, from: PinRef, to: PinRef) {
 
 fn remove_comp(schem: &mut Schematic, id: &str) {
     schem.components.retain(|c| c.id != id);
-    for net in &mut schem.nets {
-        net.pins.retain(|pr| pr.comp != id);
-    }
-    let valid_nets = prune_small_nets(schem);
+    let touched = strip_pins(schem, |pr| pr.comp == id);
+    let valid_nets = prune_small_nets(schem, &touched);
     schem.probes.retain(|p| match &p.kind {
         ProbeKind::Voltage { net_id } => valid_nets.contains(net_id),
         ProbeKind::Current { comp_id, .. } | ProbeKind::ComponentState { comp_id, .. } => {
@@ -1091,8 +1086,36 @@ fn next_unique_net_id_and_name(schem: &Schematic) -> (String, String) {
     }
 }
 
-fn prune_small_nets(schem: &mut Schematic) -> std::collections::BTreeSet<String> {
-    schem.nets.retain(|n| n.pins.len() >= 2);
+/// Remove pins matching `drop` from every net and return the ids of the nets that lost one.
+fn strip_pins(
+    schem: &mut Schematic,
+    drop: impl Fn(&PinRef) -> bool,
+) -> std::collections::BTreeSet<String> {
+    let mut touched = std::collections::BTreeSet::new();
+    for net in &mut schem.nets {
+        let before = net.pins.len();
+        net.pins.retain(|pr| !drop(pr));
+        if net.pins.len() != before {
+            touched.insert(net.id.clone());
+        }
+    }
+    touched
+}
+
+/// Drop nets left without a meaningful connection by an edit, and return the ids that remain.
+/// Only nets in `touched` (the ones that just lost a pin) are candidates: a net drops when it is
+/// empty, or when it fell below two pins and is not a virtual (label-only) net, whose single pin
+/// still carries a label. Untouched single-pin nets, e.g. a control label like SMP on one gate,
+/// are left alone.
+fn prune_small_nets(
+    schem: &mut Schematic,
+    touched: &std::collections::BTreeSet<String>,
+) -> std::collections::BTreeSet<String> {
+    schem.nets.retain(|n| {
+        !touched.contains(&n.id)
+            || n.pins.len() >= 2
+            || (n.pins.len() == 1 && n.draw_mode() == NetDraw::Virtual)
+    });
     schem.nets.iter().map(|n| n.id.clone()).collect()
 }
 
@@ -1336,5 +1359,62 @@ mod place_weight_tests {
             .map(|(_, q)| q.y)
             .collect();
         assert!(gate_rows.contains(&port.gy), "{gate_rows:?} vs {}", port.gy);
+    }
+}
+
+#[cfg(test)]
+mod prune_tests {
+    use super::*;
+
+    fn spec_circuit() -> Schematic {
+        // Two inverters' worth of parts: a drawn 2-pin net, a virtual net on two gates and
+        // virtual single-pin control labels, like SMP or RST̄ on one gate each.
+        let spec = r#"{
+          "components": [
+            {"id":"M1","kind":"nmos","gx":2,"gy":2},
+            {"id":"M2","kind":"nmos","gx":8,"gy":2},
+            {"id":"M3","kind":"nmos","gx":14,"gy":2}
+          ],
+          "nets": [
+            {"name":"a","pins":["M1.d","M2.d"]},
+            {"name":"ACK","draw":"virtual","pins":["M1.g","M2.g"]},
+            {"name":"SMP","draw":"virtual","pins":["M3.g"]},
+            {"name":"lone","pins":["M3.d"]}
+          ]
+        }"#;
+        let spec: spec::CompactCircuitSpec = serde_json::from_str(spec).expect("spec parses");
+        spec::build_schematic_from_spec(&spec).expect("spec builds")
+    }
+
+    fn names(s: &Schematic) -> Vec<String> {
+        let mut v: Vec<_> = s.nets.iter().map(|n| n.name.clone()).collect();
+        v.sort();
+        v
+    }
+
+    #[test]
+    fn disconnecting_a_pin_keeps_untouched_single_pin_nets() {
+        let mut s = spec_circuit();
+        assert!(names(&s).contains(&"SMP".to_string()));
+        assert!(names(&s).contains(&"lone".to_string()));
+        let pin = PinRef { comp: "M2".into(), pin: "d".into() };
+        apply_mutation(&mut s, MutationOp::DisconnectPin { pin });
+        let n = names(&s);
+        // The drawn net that fell to one pin goes; nets the edit did not touch stay.
+        assert!(!n.contains(&"a".to_string()), "{n:?}");
+        assert!(n.contains(&"SMP".to_string()), "{n:?}");
+        assert!(n.contains(&"lone".to_string()), "{n:?}");
+    }
+
+    #[test]
+    fn a_virtual_net_left_with_one_pin_is_kept() {
+        let mut s = spec_circuit();
+        let pin = PinRef { comp: "M2".into(), pin: "g".into() };
+        apply_mutation(&mut s, MutationOp::DisconnectPin { pin });
+        assert!(names(&s).contains(&"ACK".to_string()));
+        // Removing the last gate empties it, and then it goes.
+        apply_mutation(&mut s, MutationOp::RemoveComp { id: "M1".into() });
+        assert!(!names(&s).contains(&"ACK".to_string()));
+        assert!(names(&s).contains(&"SMP".to_string()));
     }
 }

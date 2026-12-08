@@ -459,7 +459,7 @@ pub(super) fn handle_tool_call(
                 None => (
                     root.join("circuits")
                         .join(format!("{}.schematic.json", schem.slug)),
-                    root.join("assets"),
+                    root.join("assets").join(&schem.slug),
                 ),
             };
             if let Err(e) = write_file(
@@ -477,20 +477,9 @@ pub(super) fn handle_tool_call(
                 let routed = route_schematic(&schem);
                 let clean_svg = render_svg_with_mode(&schem, &routed, false, false);
                 let kf = generate_keyframes_json(&schem, &routed);
-                let svg_p = assets_dir.join(format!("{}.svg", schem.slug));
-                if let Err(e) = write_file(&svg_p, clean_svg.as_bytes()) {
-                    return tool_error(&e);
-                }
-                saved.push(svg_p.display().to_string());
-                if kf["keys"].as_object().is_some_and(|m| !m.is_empty()) {
-                    let kf_p = assets_dir.join(format!("{}.keyframes.json", schem.slug));
-                    if let Err(e) = write_file(
-                        &kf_p,
-                        (serde_json::to_string_pretty(&kf).unwrap() + "\n").as_bytes(),
-                    ) {
-                        return tool_error(&e);
-                    }
-                    saved.push(kf_p.display().to_string());
+                match crate::gizmo_view::write_view(&assets_dir, &clean_svg, &kf) {
+                    Ok(paths) => saved.extend(paths.iter().map(|p| p.display().to_string())),
+                    Err(e) => return tool_error(&e),
                 }
             }
             text_result(json!({ "saved": saved }))

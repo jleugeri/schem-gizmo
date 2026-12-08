@@ -304,12 +304,12 @@ pub fn mcp_tools_list() -> Vec<JsonValue> {
         }),
         json!({
             "name": "export_gizmo",
-            "description": "Write <slug>.schematic.json, the clean gizmo SVG and <slug>.keyframes.json (SPICE-keyed) for driving the view from data.",
+            "description": "Write <slug>.schematic.json and a gizmo view folder: view.svg (the clean drawing) + keyframes.json (SPICE-keyed), ready to drop into a gizmo instance as views/<slot>/.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "dir": { "type": "string", "description": "Output folder (absolute, ~/…, or relative to the workspace). Default: circuits/ for the schematic and assets/ for SVG + keyframes." },
-                    "export_assets": { "type": "boolean", "description": "Also write the SVG and keyframes (default true)." },
+                    "dir": { "type": "string", "description": "View folder to write (absolute, ~/…, or relative to the workspace), e.g. a gizmo project's instances/<slug>/views/<slot>; the schematic goes there too. Default: circuits/<slug>.schematic.json and assets/<slug>/." },
+                    "export_assets": { "type": "boolean", "description": "Also write view.svg and keyframes.json (default true)." },
                     "schematic": schematic_arg
                 }
             }
