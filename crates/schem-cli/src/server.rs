@@ -20,6 +20,12 @@ use serde_json::Value as JsonValue;
 use crate::live::LiveSession;
 
 const EMBEDDED_EDITOR_HTML: &str = include_str!("../../../web/schem-editor.html");
+const EMBEDDED_KEYFRAME_RUNTIME_JS: &str = include_str!("../../../web/keyframe-runtime.js");
+const EMBEDDED_EDITOR_CSS: &str = include_str!("../../../web/editor/editor.css");
+const EMBEDDED_APP_JS: &str = include_str!("../../../web/editor/app.js");
+const EMBEDDED_CANVAS_JS: &str = include_str!("../../../web/editor/canvas.js");
+const EMBEDDED_SIDEBAR_JS: &str = include_str!("../../../web/editor/sidebar.js");
+const EMBEDDED_LIVE_JS: &str = include_str!("../../../web/editor/live.js");
 
 /// Canonical list of HTTP API routes exposed by `schem editor` (checked by API-parity tests).
 #[cfg_attr(not(test), allow(dead_code))]
@@ -344,7 +350,7 @@ struct ResolveReq {
 
 #[derive(Deserialize)]
 struct ValuesReq {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_values")]
     values: BTreeMap<String, f32>,
     #[serde(default)]
     reset_values: bool,
@@ -352,6 +358,11 @@ struct ValuesReq {
     preview_mode: Option<bool>,
     #[serde(default)]
     caption: Option<String>,
+}
+
+fn de_values<'de, D: serde::Deserializer<'de>>(d: D) -> Result<BTreeMap<String, f32>, D::Error> {
+    let v = JsonValue::deserialize(d)?;
+    schem_layout::state::parse_values(&v).map_err(serde::de::Error::custom)
 }
 
 fn default_true() -> bool {
@@ -383,6 +394,48 @@ fn handle_connection(
             "OK",
             "text/html; charset=utf-8",
             EMBEDDED_EDITOR_HTML.as_bytes(),
+        ),
+        ("GET", "/keyframe-runtime.js") => write_response(
+            &mut stream,
+            200,
+            "OK",
+            "application/javascript; charset=utf-8",
+            EMBEDDED_KEYFRAME_RUNTIME_JS.as_bytes(),
+        ),
+        ("GET", "/editor/editor.css") => write_response(
+            &mut stream,
+            200,
+            "OK",
+            "text/css; charset=utf-8",
+            EMBEDDED_EDITOR_CSS.as_bytes(),
+        ),
+        ("GET", "/editor/app.js") => write_response(
+            &mut stream,
+            200,
+            "OK",
+            "application/javascript; charset=utf-8",
+            EMBEDDED_APP_JS.as_bytes(),
+        ),
+        ("GET", "/editor/canvas.js") => write_response(
+            &mut stream,
+            200,
+            "OK",
+            "application/javascript; charset=utf-8",
+            EMBEDDED_CANVAS_JS.as_bytes(),
+        ),
+        ("GET", "/editor/sidebar.js") => write_response(
+            &mut stream,
+            200,
+            "OK",
+            "application/javascript; charset=utf-8",
+            EMBEDDED_SIDEBAR_JS.as_bytes(),
+        ),
+        ("GET", "/editor/live.js") => write_response(
+            &mut stream,
+            200,
+            "OK",
+            "application/javascript; charset=utf-8",
+            EMBEDDED_LIVE_JS.as_bytes(),
         ),
         ("GET", "/api/symbols") => send_json(&mut stream, 200, &list_symbols_json()),
         ("GET", "/api/workspace") => {
@@ -616,14 +669,16 @@ fn handle_connection(
                 let assets_dir = root.join("assets");
                 let _ = std::fs::create_dir_all(&assets_dir);
                 let svg_rel = format!("assets/{}.svg", body.schematic.slug);
-                let kf_rel = format!("assets/{}.keyframes.json", body.schematic.slug);
                 let _ = std::fs::write(root.join(&svg_rel), clean_svg);
-                let _ = std::fs::write(
-                    root.join(&kf_rel),
-                    serde_json::to_string_pretty(&kf).unwrap() + "\n",
-                );
                 saved.push(svg_rel);
-                saved.push(kf_rel);
+                if kf["keys"].as_object().is_some_and(|m| !m.is_empty()) {
+                    let kf_rel = format!("assets/{}.keyframes.json", body.schematic.slug);
+                    let _ = std::fs::write(
+                        root.join(&kf_rel),
+                        serde_json::to_string_pretty(&kf).unwrap() + "\n",
+                    );
+                    saved.push(kf_rel);
+                }
             }
             send_json(&mut stream, 200, &serde_json::json!({ "saved": saved }))
         }

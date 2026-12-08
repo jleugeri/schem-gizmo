@@ -7,8 +7,10 @@ Rust schematic layout engine, CLI, infinite-canvas browser editor, and MCP serve
 | Path | Role |
 | :--- | :--- |
 | `crates/schem-layout` | Core IR (`Schematic`, `Component`, `BlockPin`), occupancy grid, simulated-annealing auto-placer, orthogonal router, SPICE/xschem import & SPICE export, SVG + keyframes emitter, and `MutationOp` / `SessionHistory` API. |
+| `crates/schem-wasm` | Browser WASM wrapper (`SchemSession`) over `schem-layout` for serverless editing and static hosting. |
 | `crates/schem-cli` | `schem` binary: CLI subcommands, localhost HTTP editor server (`schem editor`), and stdio JSON-RPC 2.0 MCP server (`schem mcp`). |
-| `web/` | Single-page browser editor (`schem-editor.html`) with bundled KaTeX assets (`web/katex/`). |
+| `web/` | Modular browser editor (`schem-editor.html`, `web/editor/{editor.css,app.js,canvas.js,sidebar.js,live.js}`), shared `keyframe-runtime.js`, and bundled KaTeX assets (`web/katex/`). |
+| `scripts/` | `build-web.sh` (builds and `wasm-opt`-optimizes `schem-wasm` into `web/pkg/`). |
 | `symbols/` | CircuiTikZ vector symbol library (`circuitikz_common.svg`). |
 | `circuits/` | Saved `.schematic.json` project files and example `.sch` input. |
 | `assets/` | Rendered `.svg` and `.keyframes.json` outputs. |
@@ -31,6 +33,25 @@ Open `http://127.0.0.1:4176/` in a browser:
 - **Infinite Canvas**: Pan by dragging empty background (or wheel / Space+drag), zoom with `Ctrl/Cmd+wheel` or the floating bottom-right zoom controls.
 - **Place & Edit (`+ Add ▾`)**: Place transistors, passives, sources, logic gates, ports, supplies, or configurable `Module` boxes (pins per side); hover a part and click its padlock to lock it against Auto-Place; drag ghosts snap to unoccupied grid cells; edit `W`/`L`/`value`/`model` parameters and custom block pins in the sidebar.
 - **Wiring & Auto-Connect**: Click any unselected pin to enter Wire Mode (`W`) with orthogonal/hopping preview (`Crossings: Hop`), or overlap two pins when placing/moving to auto-connect them. Press `Esc` to cancel any active menu, drag, placement, wire, or selection.
+
+### Standalone Browser Mode (WASM) & Gizmo Studio Handoff
+
+The same editor frontend also runs 100% client-side in WebAssembly (with no `schem` server process, suitable for static hosting such as GitHub Pages):
+
+```bash
+./scripts/build-web.sh
+uv run python -m http.server 8001 --directory web
+```
+
+Open `http://127.0.0.1:8001/schem-editor.html?mode=wasm` (the `?mode=wasm` flag skips the `/api/symbols` probe; on `*.github.io` it activates automatically):
+
+| Feature | Local (`schem editor` / `schem mcp`) | Standalone WASM (`?mode=wasm` / Pages) |
+| :--- | :--- | :--- |
+| Placement, routing, auto-place, undo/redo, Pure Preview | Yes | Yes (in-memory `SchemSession`) |
+| Open / Save | Reads & writes repo files on disk | `File ▾ → Open Local Schematic (.json)…` / browser downloads + `localStorage` draft |
+| MCP live sync & notes (`schem mcp`) | Yes | Not available (browser-only) |
+
+To animate or publish your schematic (sliders via `keyframe-inspector`, protocol state machines via `fsm`, or SPICE waveform playback via `trace-player`), click **Open in Studio →** in the topbar. It transfers `{ slug, svg, keyframes }` directly to [Gizmo Studio](https://jleugeri.github.io/gizmos/studio.html) over `postMessage` (pass `?studio=http://127.0.0.1:8000/studio.html` to target a local Studio instance). For a plain static diagram, use `File ▾ → Save Schematic & Export SVG` or `schem render`.
 
 ## CLI Reference
 
@@ -58,7 +79,7 @@ schem mcp [workspace-dir]
 schem mcp [workspace-dir]
 ```
 
-Stdio JSON-RPC 2.0 server (with `ui://schem/viewer.html` MCP App support). One schematic session per server; results are compact JSON summaries (counts, grid bbox, placement lines, layout issues, keys, history), never the full SVG.
+Stdio JSON-RPC 2.0 server. One schematic session per server; results are compact JSON summaries (counts, grid bbox, placement lines, layout issues, keys, history), never the full SVG.
 
 | Tool | Purpose |
 | --- | --- |
@@ -73,12 +94,12 @@ Stdio JSON-RPC 2.0 server (with `ui://schem/viewer.html` MCP App support). One s
 | `get_routes` | Per-net wire polylines in grid coordinates with length, bends and crossings, worst first (`nets`, `limit`). |
 | `inspect_point` | What is at grid point(s): bodies, pins (with nets), wires, labels. |
 | `get_labels` | Every placed label with centre and half-size in grid units and its px offset. |
-| `open_editor` | Host the browser editor on this MCP session (default port 4177): both sides share one circuit and undo history, the editor follows MCP edits live. |
+| `open_editor` | Host the browser editor on this MCP session (default port 4177): both sides share one circuit, signal values, preview mode, and undo history live. Pass `preview: true` for Pure Preview mode. |
+| `get_values` / `set_values` | Read or update live signal levels (`v(net)`, `state(...)`, `i(...)`), `preview`, and walkthrough `caption` in the open editor without sending SVG/HTML payloads. |
 | `get_notes` / `resolve_note` | Notes the user dropped with the editor's Note tool (N), and replying to them. |
 | `render_png` | PNG returned as an image (and written to `path`, default `renders/<slug>.png`); `values` bake key values (e.g. `{"v(F)":1}`) into the picture. |
 | `render_svg` | Same, as SVG file (`inline: true` to return the text). |
-| `show_circuit` | Interactive viewer widget (MCP App). |
-| `export_gizmo` | Write `.svg` + `.keyframes.json` (optional `dir`). |
+| `export_gizmo` | Write `.svg` + `.keyframes.json` (when probes exist, optional `dir`). |
 | `export_spice` | Write the SPICE netlist (optional `path`). |
 
 Ports take `dir`: `input` draws a pentagon whose tip sits on the pin and points into the circuit, `output` a diamond, `none` (default) the plain circle; `set_port_dir` changes it and `port_symbols: false` / `set_port_symbols` turns the shapes off. Ports with a `port_side` sit on that edge of the drawing (free ports get one on auto-place: inputs left, outputs right).

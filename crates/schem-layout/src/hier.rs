@@ -1652,3 +1652,134 @@ mod align_tests {
         assert!(issues.iter().all(|i| i.severity != "error"), "{issues:?}");
     }
 }
+
+/// Module path of a net id: `"FULL/HALF/"` for `"FULL/HALF/n_F"`, `""` at top level.
+pub fn net_prefix(net_id: &str) -> &str {
+    match net_id.rfind('/') {
+        Some(i) => &net_id[..=i],
+        None => "",
+    }
+}
+
+/// The name a net is addressed by in value / probe keys: its module path plus its local
+/// name (`F` at top level, `FULL/HALF/Fb` inside nested modules).
+pub fn net_key_name(net: &crate::ir::Net) -> String {
+    format!("{}{}", net_prefix(&net.id), net.name)
+}
+
+/// Nets that are one electrical node across module boundaries: an outer net holding
+/// module pin `M.p` is joined with the inner net holding boundary port `M/p`. Returns
+/// groups of net ids, outermost net first; nets without such links form their own group.
+pub fn net_alias_groups(schem: &Schematic) -> Vec<Vec<String>> {
+    let idx: BTreeMap<&str, usize> = schem
+        .nets
+        .iter()
+        .enumerate()
+        .map(|(i, n)| (n.id.as_str(), i))
+        .collect();
+    // pin owner lookup: "comp.pin" -> net index
+    let mut pin_net: BTreeMap<(String, String), usize> = BTreeMap::new();
+    for (i, n) in schem.nets.iter().enumerate() {
+        for p in &n.pins {
+            pin_net.insert((p.comp.clone(), p.pin.clone()), i);
+        }
+    }
+    let mut parent: Vec<usize> = (0..schem.nets.len()).collect();
+    fn find(p: &mut [usize], x: usize) -> usize {
+        let mut r = x;
+        while p[r] != r {
+            r = p[r];
+        }
+        let mut c = x;
+        while p[c] != r {
+            let n = p[c];
+            p[c] = r;
+            c = n;
+        }
+        r
+    }
+    for c in &schem.components {
+        if c.kind != crate::ir::ComponentKind::Module {
+            continue;
+        }
+        for ((comp, pin), &outer) in pin_net.range((c.id.clone(), String::new())..) {
+            if comp != &c.id {
+                break;
+            }
+            let port_id = format!("{}/{}", c.id, pin);
+            if let Some(&inner) = pin_net.get(&(port_id, "p".to_string())) {
+                let (a, b) = (find(&mut parent, outer), find(&mut parent, inner));
+                if a != b {
+                    parent[b] = a;
+                }
+            }
+        }
+    }
+    let mut groups: BTreeMap<usize, Vec<String>> = BTreeMap::new();
+    for i in 0..schem.nets.len() {
+        let r = find(&mut parent, i);
+        groups.entry(r).or_default().push(schem.nets[i].id.clone());
+    }
+    let mut out: Vec<Vec<String>> = groups.into_values().collect();
+    for g in &mut out {
+        g.sort_by_key(|id| (id.matches('/').count(), idx.get(id.as_str()).copied()));
+    }
+    out
+}
+
+#[cfg(test)]
+mod alias_tests {
+    fn spec() -> crate::api::CompactCircuitSpec {
+        serde_json::from_str(
+            r#"{"components":[{"id":"IN","kind":"port","dir":"input"},
+                {"id":"M","kind":"module","expanded":true,"contents":{"components":[
+                  {"id":"a","kind":"port","dir":"input","port_side":"left"},
+                  {"id":"y","kind":"port","dir":"output","port_side":"right"},
+                  {"id":"N","kind":"module","expanded":true,"contents":{"components":[
+                    {"id":"a","kind":"port","dir":"input","port_side":"left"},
+                    {"id":"Mn","kind":"nmos"},{"id":"GND","kind":"gnd"}],
+                    "nets":[{"name":"a","pins":["a.p","Mn.g"]},{"name":"x","pins":["Mn.d"]},
+                            {"name":"gnd","pins":["GND.p","Mn.s"]}]}},
+                  {"id":"I","kind":"not"}],
+                  "nets":[{"name":"a","pins":["a.p","N.a","I.in"]},{"name":"y","pins":["I.out","y.p"]}]}},
+                {"id":"OUT","kind":"port","dir":"output"}],
+              "nets":[{"name":"in","pins":["IN.p","M.a"]},{"name":"out","pins":["M.y","OUT.p"]}],
+              "probes":[{"kind":"voltage","target":"M/N/x"}]}"#,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn nets_joined_through_module_pins_form_one_group() {
+        let s = crate::api::build_schematic_from_spec(&spec()).unwrap();
+        let groups = super::net_alias_groups(&s);
+        let key_names = |g: &Vec<String>| -> Vec<String> {
+            g.iter()
+                .map(|id| super::net_key_name(s.net(id).unwrap()))
+                .collect()
+        };
+        let named: Vec<Vec<String>> = groups.iter().map(key_names).collect();
+        assert!(
+            named.contains(&vec!["in".to_string(), "M/a".into(), "M/N/a".into()]),
+            "{named:?}"
+        );
+        assert!(
+            named.contains(&vec!["out".to_string(), "M/y".into()]),
+            "{named:?}"
+        );
+        assert!(named.contains(&vec!["M/N/x".to_string()]), "{named:?}");
+    }
+
+    #[test]
+    fn probe_on_nested_net_gets_its_path_key() {
+        let s = crate::api::build_schematic_from_spec(&spec()).unwrap();
+        let routed = crate::route_schematic(&s);
+        let kf = crate::generate_keyframes_json(&s, &routed);
+        let keys = kf.get("keys").and_then(|k| k.as_object()).unwrap();
+        assert!(
+            keys.contains_key("v(M/N/x)"),
+            "{:?}",
+            keys.keys().collect::<Vec<_>>()
+        );
+    }
+}

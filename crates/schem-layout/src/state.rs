@@ -66,6 +66,79 @@ fn eval_key(stops: &[JsonValue], c: f64) -> serde_json::Map<String, JsonValue> {
     values(&stops[0])
 }
 
+/// Parse a `{key: value}` map where a value is a number, or `null` / `"z"` / `"nan"`
+/// (case-insensitive) for a floating (high-impedance) net, stored as `f32::NAN`.
+pub fn parse_values(v: &JsonValue) -> Result<BTreeMap<String, f32>, String> {
+    let obj = v
+        .as_object()
+        .ok_or_else(|| "expected an object of key -> number".to_string())?;
+    let mut out = BTreeMap::new();
+    for (k, x) in obj {
+        let f = match x {
+            JsonValue::Number(n) => n.as_f64().unwrap_or(0.0) as f32,
+            JsonValue::Null => f32::NAN,
+            JsonValue::String(s)
+                if matches!(
+                    s.to_ascii_lowercase().as_str(),
+                    "z" | "hiz" | "nan" | "float" | "floating"
+                ) =>
+            {
+                f32::NAN
+            }
+            other => {
+                return Err(format!(
+                    "`{k}`: expected a number, null or \"Z\", got {other}"
+                ));
+            }
+        };
+        out.insert(k.clone(), f);
+    }
+    Ok(out)
+}
+
+/// Colour, dash pattern and label used for a floating (NaN) value.
+pub const FLOAT_RGBA: [f64; 4] = [0.62, 0.64, 0.68, 1.0];
+pub const FLOAT_DASH: &str = "5 4";
+pub const FLOAT_TEXT: &str = "Z";
+
+/// Attribute values that mark everything a key drives as floating.
+fn floating_values(stops: &[JsonValue]) -> BTreeMap<String, JsonValue> {
+    let mut out = BTreeMap::new();
+    let Some(first) = stops
+        .first()
+        .and_then(|s| s.get("values"))
+        .and_then(|v| v.as_object())
+    else {
+        return out;
+    };
+    for attr_key in first.keys() {
+        let Some(dot) = attr_key.rfind('.') else {
+            continue;
+        };
+        let (id, attr) = (&attr_key[..dot], &attr_key[dot + 1..]);
+        match attr {
+            "stroke" => {
+                out.insert(attr_key.clone(), serde_json::json!(FLOAT_RGBA));
+                out.insert(
+                    format!("{id}.stroke-dasharray"),
+                    serde_json::json!(FLOAT_DASH),
+                );
+            }
+            "fill" => {
+                out.insert(attr_key.clone(), serde_json::json!(FLOAT_RGBA));
+            }
+            "text" => {
+                out.insert(attr_key.clone(), serde_json::json!(FLOAT_TEXT));
+            }
+            "opacity" => {
+                out.insert(attr_key.clone(), serde_json::json!(0.25));
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
 /// Merge `base` with every key present in `values`, returning `"elemId.attr" -> value`.
 pub fn evaluate_keyframes(
     keyframes: &JsonValue,
@@ -80,6 +153,10 @@ pub fn evaluate_keyframes(
     if let Some(keys) = keyframes.get("keys").and_then(|k| k.as_object()) {
         for (key, stops) in keys {
             if let (Some(v), Some(stops)) = (values.get(key), stops.as_array()) {
+                if v.is_nan() {
+                    merged.extend(floating_values(stops));
+                    continue;
+                }
                 for (k, val) in eval_key(stops, *v as f64) {
                     merged.insert(k, val);
                 }
@@ -194,4 +271,32 @@ pub fn apply_values_to_svg(
         }
     }
     out
+}
+
+#[cfg(test)]
+mod floating_tests {
+    use super::*;
+
+    #[test]
+    fn null_and_z_parse_as_floating() {
+        let v =
+            parse_values(&serde_json::json!({"v(a)": 1, "v(b)": null, "v(c)": "Z", "v(d)": "nan"}))
+                .unwrap();
+        assert_eq!(v["v(a)"], 1.0);
+        assert!(v["v(b)"].is_nan() && v["v(c)"].is_nan() && v["v(d)"].is_nan());
+        assert!(parse_values(&serde_json::json!({"v(a)": "high"})).is_err());
+    }
+
+    #[test]
+    fn floating_value_greys_and_dashes_what_the_key_drives() {
+        let kf = serde_json::json!({"base": {}, "keys": {"v(F)": [
+            {"coord": 0.0, "values": {"g.stroke": [0,0,1,1], "g.opacity": 0.5, "t.text": 0.0}},
+            {"coord": 1.0, "values": {"g.stroke": [1,0,0,1], "g.opacity": 0.5, "t.text": 1.0}}]}});
+        let mut vals = BTreeMap::new();
+        vals.insert("v(F)".to_string(), f32::NAN);
+        let m = evaluate_keyframes(&kf, &vals);
+        assert_eq!(m["t.text"], serde_json::json!(FLOAT_TEXT));
+        assert_eq!(m["g.stroke-dasharray"], serde_json::json!(FLOAT_DASH));
+        assert_eq!(m["g.stroke"], serde_json::json!(FLOAT_RGBA));
+    }
 }

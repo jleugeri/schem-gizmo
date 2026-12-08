@@ -1318,8 +1318,8 @@ pub fn generate_keyframes_json(schem: &Schematic, routed: &RoutedSchematic) -> J
                         .collect();
                     let net_name = schem
                         .net(net_id)
-                        .map(|n| n.name.as_str())
-                        .unwrap_or(net_id.as_str());
+                        .map(crate::hier::net_key_name)
+                        .unwrap_or_else(|| net_id.clone());
                     keys.insert(format!("v({net_name})"), JsonValue::Array(stops));
                 }
             }

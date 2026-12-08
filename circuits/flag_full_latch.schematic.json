@@ -1,0 +1,542 @@
+{
+  "name": "Full latch = half latch + PMOS keeper (flag node F)",
+  "slug": "flag_full_latch",
+  "components": [
+    {
+      "id": "P_spkb",
+      "kind": "port",
+      "gx": 2,
+      "gy": 5,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "\\overline{\\mathrm{spk}}",
+      "port_side": "left",
+      "port_dir": "input"
+    },
+    {
+      "id": "P_clr",
+      "kind": "port",
+      "gx": 2,
+      "gy": 9,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "\\mathrm{CLR}",
+      "port_side": "left",
+      "port_dir": "input"
+    },
+    {
+      "id": "P_F",
+      "kind": "port",
+      "gx": 22,
+      "gy": 13,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "F",
+      "port_side": "right",
+      "port_dir": "output"
+    },
+    {
+      "id": "Mset",
+      "kind": "pmos",
+      "gx": 4,
+      "gy": 4,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "M_{\\mathrm{set}}",
+      "port_side": "free"
+    },
+    {
+      "id": "Mclr",
+      "kind": "nmos",
+      "gx": 4,
+      "gy": 8,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "M_{\\mathrm{clr}}",
+      "port_side": "free"
+    },
+    {
+      "id": "VDD1",
+      "kind": "vdd",
+      "gx": 5,
+      "gy": 3,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "V_{\\mathrm{DD}}",
+      "port_side": "free"
+    },
+    {
+      "id": "GND1",
+      "kind": "gnd",
+      "gx": 5,
+      "gy": 11,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "",
+      "port_side": "free"
+    },
+    {
+      "id": "FULL",
+      "kind": "module",
+      "gx": 7,
+      "gy": 1,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "\\text{full latch}",
+      "port_side": "free",
+      "block_pins": [
+        {
+          "name": "F",
+          "side": "left"
+        }
+      ],
+      "nest": {
+        "expanded": true,
+        "frame": [
+          7,
+          1,
+          20,
+          15
+        ],
+        "pin_at": {
+          "F": {
+            "x": 7,
+            "y": 7
+          }
+        }
+      }
+    },
+    {
+      "id": "FULL/F",
+      "kind": "port",
+      "gx": 7,
+      "gy": 7,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "F",
+      "port_side": "left",
+      "nest": {
+        "parent": "FULL"
+      }
+    },
+    {
+      "id": "FULL/Mkp",
+      "kind": "pmos",
+      "gx": 9,
+      "gy": 4,
+      "rot": 0,
+      "flip": true,
+      "label_tex": "M_{kp}\\ \\text{(weak)}",
+      "port_side": "free",
+      "nest": {
+        "parent": "FULL"
+      }
+    },
+    {
+      "id": "FULL/VDDk",
+      "kind": "vdd",
+      "gx": 10,
+      "gy": 3,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "V_{\\mathrm{DD}}",
+      "port_side": "free",
+      "nest": {
+        "parent": "FULL"
+      }
+    },
+    {
+      "id": "FULL/HALF",
+      "kind": "module",
+      "gx": 12,
+      "gy": 4,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "\\text{half latch}",
+      "port_side": "free",
+      "block_pins": [
+        {
+          "name": "F",
+          "side": "left"
+        },
+        {
+          "name": "Fb",
+          "side": "right"
+        }
+      ],
+      "nest": {
+        "parent": "FULL",
+        "expanded": true,
+        "frame": [
+          12,
+          4,
+          18,
+          13
+        ],
+        "pin_at": {
+          "F": {
+            "x": 12,
+            "y": 7
+          },
+          "Fb": {
+            "x": 18,
+            "y": 7
+          }
+        }
+      }
+    },
+    {
+      "id": "FULL/HALF/F",
+      "kind": "port",
+      "gx": 12,
+      "gy": 7,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "F",
+      "port_side": "left",
+      "nest": {
+        "parent": "FULL/HALF"
+      }
+    },
+    {
+      "id": "FULL/HALF/Fb",
+      "kind": "port",
+      "gx": 18,
+      "gy": 7,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "\\overline{F}",
+      "port_side": "right",
+      "port_dir": "output",
+      "nest": {
+        "parent": "FULL/HALF"
+      }
+    },
+    {
+      "id": "FULL/HALF/Inv",
+      "kind": "not",
+      "gx": 14,
+      "gy": 6,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "",
+      "port_side": "free",
+      "nest": {
+        "parent": "FULL/HALF"
+      }
+    },
+    {
+      "id": "FULL/HALF/Mkn",
+      "kind": "nmos",
+      "gx": 14,
+      "gy": 8,
+      "rot": 0,
+      "flip": true,
+      "label_tex": "M_{kn}\\ \\text{(weak)}",
+      "port_side": "free",
+      "nest": {
+        "parent": "FULL/HALF"
+      }
+    },
+    {
+      "id": "GND_2",
+      "kind": "gnd",
+      "gx": 15,
+      "gy": 11,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "",
+      "port_side": "free",
+      "nest": {
+        "parent": "FULL/HALF"
+      }
+    }
+  ],
+  "nets": [
+    {
+      "id": "n_spkb",
+      "name": "spkb",
+      "label_tex": "spkb",
+      "pins": [
+        {
+          "comp": "P_spkb",
+          "pin": "p"
+        },
+        {
+          "comp": "Mset",
+          "pin": "g"
+        }
+      ]
+    },
+    {
+      "id": "n_clr",
+      "name": "clr",
+      "label_tex": "clr",
+      "pins": [
+        {
+          "comp": "P_clr",
+          "pin": "p"
+        },
+        {
+          "comp": "Mclr",
+          "pin": "g"
+        }
+      ]
+    },
+    {
+      "id": "n_F",
+      "name": "F",
+      "label_tex": "F",
+      "pins": [
+        {
+          "comp": "Mset",
+          "pin": "d"
+        },
+        {
+          "comp": "Mclr",
+          "pin": "d"
+        },
+        {
+          "comp": "FULL",
+          "pin": "F"
+        },
+        {
+          "comp": "P_F",
+          "pin": "p"
+        }
+      ]
+    },
+    {
+      "id": "n_VDD",
+      "name": "VDD",
+      "label_tex": "VDD",
+      "pins": [
+        {
+          "comp": "VDD1",
+          "pin": "p"
+        },
+        {
+          "comp": "Mset",
+          "pin": "s"
+        }
+      ]
+    },
+    {
+      "id": "n_GND",
+      "name": "GND",
+      "label_tex": "GND",
+      "pins": [
+        {
+          "comp": "GND1",
+          "pin": "p"
+        },
+        {
+          "comp": "Mclr",
+          "pin": "s"
+        }
+      ]
+    },
+    {
+      "id": "FULL/n_F",
+      "name": "F",
+      "label_tex": "F",
+      "pins": [
+        {
+          "comp": "FULL/F",
+          "pin": "p"
+        },
+        {
+          "comp": "FULL/HALF",
+          "pin": "F"
+        },
+        {
+          "comp": "FULL/Mkp",
+          "pin": "d"
+        }
+      ]
+    },
+    {
+      "id": "FULL/n_Fb",
+      "name": "Fb",
+      "label_tex": "Fb",
+      "pins": [
+        {
+          "comp": "FULL/HALF",
+          "pin": "Fb"
+        },
+        {
+          "comp": "FULL/Mkp",
+          "pin": "g"
+        }
+      ]
+    },
+    {
+      "id": "FULL/n_VDDk",
+      "name": "VDDk",
+      "label_tex": "VDDk",
+      "pins": [
+        {
+          "comp": "FULL/VDDk",
+          "pin": "p"
+        },
+        {
+          "comp": "FULL/Mkp",
+          "pin": "s"
+        }
+      ]
+    },
+    {
+      "id": "FULL/HALF/n_F",
+      "name": "F",
+      "label_tex": "F",
+      "pins": [
+        {
+          "comp": "FULL/HALF/F",
+          "pin": "p"
+        },
+        {
+          "comp": "FULL/HALF/Inv",
+          "pin": "in"
+        },
+        {
+          "comp": "FULL/HALF/Mkn",
+          "pin": "d"
+        }
+      ]
+    },
+    {
+      "id": "FULL/HALF/n_Fb",
+      "name": "Fb",
+      "label_tex": "Fb",
+      "pins": [
+        {
+          "comp": "FULL/HALF/Inv",
+          "pin": "out"
+        },
+        {
+          "comp": "FULL/HALF/Mkn",
+          "pin": "g"
+        },
+        {
+          "comp": "FULL/HALF/Fb",
+          "pin": "p"
+        }
+      ]
+    },
+    {
+      "id": "FULL/HALF/n_GNDk",
+      "name": "GNDk",
+      "label_tex": "GNDk",
+      "pins": [
+        {
+          "comp": "FULL/HALF/Mkn",
+          "pin": "s"
+        },
+        {
+          "comp": "GND_2",
+          "pin": "p"
+        }
+      ]
+    }
+  ],
+  "probes": [
+    {
+      "id": "v_F",
+      "kind": {
+        "type": "voltage",
+        "net_id": "n_F"
+      },
+      "label_tex": "V_{F}",
+      "show_path_effect": true,
+      "show_label": true
+    },
+    {
+      "id": "v_Fb",
+      "kind": {
+        "type": "voltage",
+        "net_id": "FULL/n_Fb"
+      },
+      "label_tex": "V_{\\overline{F}}",
+      "show_path_effect": true,
+      "show_label": true
+    },
+    {
+      "id": "switch_mset",
+      "kind": {
+        "type": "component_state",
+        "comp_id": "Mset",
+        "state_id": "switch"
+      },
+      "label_tex": "",
+      "show_path_effect": true,
+      "show_label": false
+    },
+    {
+      "id": "switch_mclr",
+      "kind": {
+        "type": "component_state",
+        "comp_id": "Mclr",
+        "state_id": "switch"
+      },
+      "label_tex": "",
+      "show_path_effect": true,
+      "show_label": false
+    },
+    {
+      "id": "switch_full/mkp",
+      "kind": {
+        "type": "component_state",
+        "comp_id": "FULL/Mkp",
+        "state_id": "switch"
+      },
+      "label_tex": "",
+      "show_path_effect": true,
+      "show_label": false
+    },
+    {
+      "id": "switch_full/half/mkn",
+      "kind": {
+        "type": "component_state",
+        "comp_id": "FULL/HALF/Mkn",
+        "state_id": "switch"
+      },
+      "label_tex": "",
+      "show_path_effect": true,
+      "show_label": false
+    }
+  ],
+  "options": {
+    "crossing_style": "straight",
+    "align_local_supplies": true,
+    "cell_px": 30.0,
+    "track_pitch_px": 6.5,
+    "hop_radius_px": 5.5,
+    "default_channel_cap": 3,
+    "port_dir_symbols": true,
+    "cut_weights": {
+      "auto_cut": true,
+      "crossing": 1.0,
+      "cut": 1.5,
+      "length": 0.02,
+      "bend": 0.1,
+      "min_gain": 0.25
+    },
+    "place_weights": {
+      "wirelength": 1.4,
+      "crossing": 18.0,
+      "pmos_above": 24.0,
+      "drain_align": 2.5,
+      "series_dx": 3.0,
+      "series_dy": 1.5,
+      "area": 0.0,
+      "pair_row": 6.0,
+      "pair_orient": 6.0,
+      "pair_gap": 0.5,
+      "pair_axis": 6.0,
+      "pair_cross": 6.0,
+      "tail_center": 0.75,
+      "supply_row": 2.0,
+      "pin_clash": 20.0
+    }
+  }
+}

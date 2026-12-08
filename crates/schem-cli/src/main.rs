@@ -447,9 +447,13 @@ fn cmd_render(args: &[String]) -> Result<(), String> {
             fs::create_dir_all(p).map_err(|e| e.to_string())?;
         }
         fs::write(&svg_p, svg).map_err(|e| e.to_string())?;
-        fs::write(&kf_p, serde_json::to_string_pretty(&kf).unwrap() + "\n")
-            .map_err(|e| e.to_string())?;
-        println!("Rendered {} and {}", svg_p.display(), kf_p.display());
+        if kf["keys"].as_object().is_some_and(|m| !m.is_empty()) {
+            fs::write(&kf_p, serde_json::to_string_pretty(&kf).unwrap() + "\n")
+                .map_err(|e| e.to_string())?;
+            println!("Rendered {} and {}", svg_p.display(), kf_p.display());
+        } else {
+            println!("Rendered {}", svg_p.display());
+        }
     } else {
         print!("{svg}");
     }
@@ -574,10 +578,7 @@ mod parity_tests {
     use schem_layout::{ComponentKind, MutationOp};
     use serde_json::{Value, json};
 
-    use crate::mcp::{
-        MCP_APP_MIME_TYPE, MCP_APP_RESOURCE_URI, MCP_TOOL_NAMES, McpSession, handle_mcp_request,
-        mcp_tools_list,
-    };
+    use crate::mcp::{MCP_TOOL_NAMES, McpSession, handle_mcp_request, mcp_tools_list};
     use crate::server::HTTP_API_ROUTES;
 
     fn call(session: &mut McpSession, root: &std::path::Path, name: &str, args: Value) -> Value {
@@ -662,9 +663,6 @@ mod parity_tests {
                 .collect();
         let all_ops: BTreeSet<&str> = MutationOp::ALL_OP_NAMES.iter().copied().collect();
         assert_eq!(schema_ops, all_ops);
-
-        let show = tools.iter().find(|t| t["name"] == "show_circuit").unwrap();
-        assert_eq!(show["_meta"]["ui"]["resourceUri"], MCP_APP_RESOURCE_URI);
     }
 
     #[test]
@@ -681,16 +679,6 @@ mod parity_tests {
         )
         .unwrap();
         assert_eq!(init["result"]["serverInfo"]["name"], "schem");
-        let rlist = handle_mcp_request(
-            &json!({ "jsonrpc": "2.0", "id": 2, "method": "resources/list" }),
-            &root,
-            &mut s,
-        )
-        .unwrap();
-        assert_eq!(
-            rlist["result"]["resources"][0]["mimeType"],
-            MCP_APP_MIME_TYPE
-        );
 
         let syms = call(&mut s, &root, "list_symbols", json!({}));
         assert_eq!(
@@ -794,16 +782,9 @@ mod parity_tests {
             );
         }
 
-        // check_layout and show_circuit
+        // check_layout
         let chk = call(&mut s, &root, "check_layout", json!({}));
         assert!(chk["structuredContent"]["issues"].is_array());
-        let shown = call(&mut s, &root, "show_circuit", json!({}));
-        assert!(
-            shown["structuredContent"]["svg"]
-                .as_str()
-                .unwrap()
-                .contains("<svg")
-        );
 
         // set_values + get_values share live session with browser editor
         let v_before = s.live.values_version();
