@@ -16,7 +16,7 @@ use crate::ir::{
     BlockPin, BusSpec, Component, ComponentKind, CrossingStyle, GridPoint, Net, NetDraw, PinRef,
     PortDir, PortSide, Probe, ProbeKind, RenderOptions, Schematic,
 };
-use crate::placer::{auto_place_holding, localize_supplies, snap_supplies_and_ports};
+use crate::placer::{auto_place_holding, localize_supplies};
 use crate::router::route_schematic;
 use crate::svg_emit::{generate_keyframes_json, render_svg_with_mode};
 use crate::symbols::{
@@ -424,7 +424,7 @@ fn apply_mutation_inner(schem: &mut Schematic, op: MutationOp) {
             let c = schem.component(&id).cloned().unwrap();
             if crate::hier::is_boundary_port(&c) {
                 // Removing a boundary port removes that module pin.
-                let m = c.nest.parent.clone().unwrap_or_default();
+                let m = c.nest.parent.unwrap_or_default();
                 let pin = crate::hier::pin_of_port(&m, &id);
                 if let Some(mc) = schem.component_mut(&m) {
                     mc.block_pins.retain(|b| b.name != pin);
@@ -481,10 +481,8 @@ fn apply_mutation_inner(schem: &mut Schematic, op: MutationOp) {
             auto_connect_overlapping_pins(schem, &id);
         }
         MutationOp::SetPortSide { id, side } => {
-            if let Some(c) = schem.component_mut(&id) {
-                c.port_side = side;
-            }
-            snap_supplies_and_ports(schem);
+            // Only this port moves; everything else stays where it is.
+            crate::placer::move_port_to_side(schem, &id, side);
         }
         MutationOp::SetLabel { id, label_tex } => {
             if let Some(c) = schem.component_mut(&id) {
@@ -1192,8 +1190,19 @@ pub fn build_render_payload(
     history: Option<&SessionHistory>,
 ) -> JsonValue {
     let routed = route_schematic(schem);
-    let svg = render_svg_with_mode(schem, &routed, show_grid, editor_mode);
-    let keyframes = generate_keyframes_json(schem, &routed);
+    build_render_payload_from_routed(schem, &routed, show_grid, editor_mode, history)
+}
+
+/// Complete rendered payload from an already-computed [`RoutedSchematic`].
+pub fn build_render_payload_from_routed(
+    schem: &Schematic,
+    routed: &crate::router::RoutedSchematic,
+    show_grid: bool,
+    editor_mode: bool,
+    history: Option<&SessionHistory>,
+) -> JsonValue {
+    let svg = render_svg_with_mode(schem, routed, show_grid, editor_mode);
+    let keyframes = generate_keyframes_json(schem, routed);
     let mut component_states = BTreeMap::new();
     let mut component_probes = BTreeMap::new();
     let mut component_pins = BTreeMap::new();
@@ -1202,7 +1211,7 @@ pub fn build_render_payload(
         component_probes.insert(c.id.clone(), available_component_probes(schem, c));
         let pins: Vec<String> = all_component_pins(c)
             .into_iter()
-            .map(|(name, _)| name.to_string())
+            .map(|(name, _)| name)
             .collect();
         component_pins.insert(c.id.clone(), pins);
     }

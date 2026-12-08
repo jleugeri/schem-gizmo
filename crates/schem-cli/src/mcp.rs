@@ -42,23 +42,23 @@ pub const MCP_TOOL_NAMES: &[&str] = &[
     "export_gizmo",
     "export_spice",
     "open_editor",
+    "get_values",
+    "set_values",
     "get_notes",
     "resolve_note",
 ];
 
-/// Per-connection MCP state: undo history plus the current key values (`v(x)`, `state(M1:switch)`, …)
-/// used for every static render until changed.
+/// Per-connection MCP state: circuit, undo history, and current key values (`v(x)`,
+/// `state(M1:switch)`, …) shared with the browser editor this process can host (`open_editor`).
 pub struct McpSession {
-    /// Circuit + undo history, shared with the editor this process can host (`open_editor`).
+    /// Circuit, undo history, and signal values shared with `open_editor`.
     pub live: std::sync::Arc<crate::live::LiveSession>,
-    pub values: BTreeMap<String, f32>,
 }
 
 impl McpSession {
     pub fn new() -> Self {
         Self {
             live: std::sync::Arc::new(crate::live::LiveSession::new()),
-            values: BTreeMap::new(),
         }
     }
 }
@@ -318,10 +318,35 @@ pub fn mcp_tools_list() -> Vec<JsonValue> {
         }),
         json!({
             "name": "open_editor",
-            "description": "Start the browser editor inside this server, sharing this session: the user's edits there and your edits here land in the same circuit and undo history (the editor refreshes within ~1 s). Returns the URL; tell the user to open it. Notes the user drops there are read with get_notes.",
-            "inputSchema": { "type": "object", "properties": {
-                "port": { "type": "integer", "description": "Port (default 4177; 0 = any free port)." }
-            } }
+            "description": "Start the browser editor inside this server, sharing this session: the user's edits, signal values, and undo history stay synced live (~400 ms). Pass preview:true for a clean Pure Preview window with live signal coloring and sliders/toggles (recommended when show_circuit exceeds tool-result size limits). Returns the URL; tell the user to open it.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "port": { "type": "integer", "description": "Port (default 4177; 0 = any free port)." },
+                    "preview": { "type": "boolean", "description": "Open in Pure Preview mode (hides editing chrome, shows clean schematic + signal controls)." },
+                    "values": values_schema(),
+                    "reset_values": { "type": "boolean", "description": "Clear existing signal values first." },
+                    "caption": { "type": "string", "description": "Optional short walkthrough step caption shown in the preview header." }
+                }
+            }
+        }),
+        json!({
+            "name": "get_values",
+            "description": "Read the current shared signal values (`v(net)`, `state(...)`, `i(...)`), available keys, preview mode, and caption (includes changes the user made with sliders/toggles in the browser).",
+            "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+        }),
+        json!({
+            "name": "set_values",
+            "description": "Set live signal/probe values (and optional preview mode / walkthrough caption) in the shared session without re-sending SVG/HTML. The browser editor updates live within ~400 ms, colouring probed and unprobed `v(<net>)` wires by level. Ideal for step-by-step circuit walkthroughs.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "values": values_schema(),
+                    "reset_values": { "type": "boolean", "description": "Clear all values before applying `values`." },
+                    "preview": { "type": "boolean", "description": "Toggle Pure Preview mode in the open editor." },
+                    "caption": { "type": "string", "description": "Optional walkthrough caption shown in the preview header (pass empty string to clear)." }
+                }
+            }
         }),
         json!({
             "name": "get_notes",
@@ -367,7 +392,7 @@ pub fn mcp_tools_list() -> Vec<JsonValue> {
         }),
         json!({
             "name": "show_circuit",
-            "description": "Show the session circuit as an interactive view with a slider per key, starting at the session's current values.",
+            "description": "Show the session circuit as an interactive view with a slider per key, starting at the session's current values. Note: returns full SVG + HTML; clients with small tool-result limits should prefer open_editor(preview:true) + set_values.",
             "_meta": ui_meta,
             "inputSchema": {
                 "type": "object",
@@ -465,13 +490,8 @@ fn server_info() -> JsonValue {
 
 static BUILT_AT: std::sync::OnceLock<std::time::SystemTime> = std::sync::OnceLock::new();
 
-/// Compact description of a circuit state: what an LLM needs to decide the next step.
-fn circuit_summary(action: &str, schem: &Schematic, session: &McpSession) -> JsonValue {
-    let routed = route_schematic(schem);
-    let issues = check_layout(schem, &routed);
-    let kf = generate_keyframes_json(schem, &routed);
-    let keys: Vec<String> = kf
-        .get("keys")
+fn kf_keys_list(kf: &JsonValue) -> Vec<String> {
+    kf.get("keys")
         .and_then(|k| k.as_object())
         .map(|m| {
             m.keys()
@@ -479,7 +499,40 @@ fn circuit_summary(action: &str, schem: &Schematic, session: &McpSession) -> Jso
                 .cloned()
                 .collect()
         })
-        .unwrap_or_default();
+        .unwrap_or_default()
+}
+
+fn editor_url(session: &McpSession) -> Option<String> {
+    let port = *session.live.editor_port.lock().unwrap();
+    let suffix = if session.live.preview_mode() {
+        "?preview=1"
+    } else {
+        ""
+    };
+    port.map(|p| format!("http://localhost:{p}/{suffix}"))
+}
+
+fn apply_live_display_args(session: &mut McpSession, args: &JsonValue) -> Result<(), String> {
+    update_values(session, args)?;
+    if let Some(p) = args
+        .get("preview")
+        .or_else(|| args.get("preview_mode"))
+        .and_then(|v| v.as_bool())
+    {
+        session.live.set_preview_mode(p);
+    }
+    if let Some(c) = args.get("caption").and_then(|v| v.as_str()) {
+        session.live.set_caption(Some(c.to_string()));
+    }
+    Ok(())
+}
+
+/// Compact description of a circuit state: what an LLM needs to decide the next step.
+fn circuit_summary(action: &str, schem: &Schematic, session: &McpSession) -> JsonValue {
+    let routed = route_schematic(schem);
+    let issues = check_layout(schem, &routed);
+    let kf = generate_keyframes_json(schem, &routed);
+    let keys = kf_keys_list(&kf);
     let count = |sev: &str| issues.iter().filter(|i| i.severity == sev).count();
     let top: Vec<JsonValue> = issues
         .iter()
@@ -565,7 +618,7 @@ fn circuit_summary(action: &str, schem: &Schematic, session: &McpSession) -> Jso
         "locked": locked,
         "placement": placement,
         "keys": keys,
-        "current_values": session.values,
+        "current_values": session.live.values(),
         "history": session.live.history().status_json(),
         "open_notes": session.live.notes(false).len(),
         "server": server_info(),
@@ -599,17 +652,18 @@ fn summary_result(action: &str, schem: &Schematic, session: &McpSession) -> Json
 }
 
 fn update_values(session: &mut McpSession, args: &JsonValue) -> Result<(), String> {
-    if args
+    let reset = args
         .get("reset_values")
         .and_then(|v| v.as_bool())
-        .unwrap_or(false)
-    {
-        session.values.clear();
-    }
-    if let Some(v) = args.get("values") {
-        let vals: BTreeMap<String, f32> = serde_json::from_value(v.clone())
-            .map_err(|e| format!("Invalid `values` (expected key -> number): {e}"))?;
-        session.values.extend(vals);
+        .unwrap_or(false);
+    let vals = if let Some(v) = args.get("values") {
+        serde_json::from_value::<BTreeMap<String, f32>>(v.clone())
+            .map_err(|e| format!("Invalid `values` (expected key -> number): {e}"))?
+    } else {
+        BTreeMap::new()
+    };
+    if reset || !vals.is_empty() {
+        session.live.set_values(vals, reset);
     }
     Ok(())
 }
@@ -619,8 +673,9 @@ fn render_static_svg(schem: &Schematic, session: &McpSession, grid: bool) -> (St
     let routed = route_schematic(schem);
     let svg = render_svg_with_mode(schem, &routed, grid, false);
     let kf = generate_keyframes_json(schem, &routed);
-    let unknown = unknown_keys(&kf, &session.values);
-    (apply_values_to_svg(&svg, &kf, &session.values), unknown)
+    let vals = session.live.values();
+    let unknown = unknown_keys(&kf, &vals);
+    (apply_values_to_svg(&svg, &kf, &vals), unknown)
 }
 
 /// Locate an SVG → PNG converter (`rsvg-convert`, `resvg`, or ImageMagick).
@@ -985,23 +1040,83 @@ fn handle_tool_call(
             text_result(json!({ "labels": schem_layout::inspect::label_boxes(&schem, &routed) }))
         }
         "open_editor" => {
-            let mut port_slot = session.live.editor_port.lock().unwrap();
-            if let Some(p) = *port_slot {
-                return text_result(
-                    json!({ "url": format!("http://localhost:{p}/"), "already_running": true }),
-                );
+            if let Err(e) = apply_live_display_args(session, args) {
+                return tool_error(&e);
+            }
+            let preview = session.live.preview_mode();
+            if let Some(url) = editor_url(session) {
+                return text_result(json!({
+                    "url": url,
+                    "already_running": true,
+                    "preview_mode": preview,
+                    "values": session.live.values(),
+                    "caption": session.live.caption(),
+                }));
             }
             let want = args.get("port").and_then(|v| v.as_u64()).unwrap_or(4177) as u16;
             match crate::server::spawn_live_editor(root.to_path_buf(), want, session.live.clone()) {
                 Ok(p) => {
-                    *port_slot = Some(p);
+                    *session.live.editor_port.lock().unwrap() = Some(p);
                     text_result(json!({
-                        "url": format!("http://localhost:{p}/"),
-                        "note": "Shares this MCP session: edits on either side appear in both. Notes dropped with the editor's Note tool are read with get_notes."
+                        "url": editor_url(session).unwrap_or_default(),
+                        "preview_mode": preview,
+                        "values": session.live.values(),
+                        "caption": session.live.caption(),
+                        "note": "Shares this MCP session: edits, signal values, and preview mode stay synced live."
                     }))
                 }
                 Err(e) => tool_error(&e),
             }
+        }
+        "get_values" => {
+            let keys: Vec<String> = session
+                .live
+                .current()
+                .map(|schem| {
+                    let routed = route_schematic(&schem);
+                    kf_keys_list(&generate_keyframes_json(&schem, &routed))
+                })
+                .unwrap_or_default();
+            text_result(json!({
+                "values": session.live.values(),
+                "keys": keys,
+                "preview_mode": session.live.preview_mode(),
+                "caption": session.live.caption(),
+                "editor_url": editor_url(session),
+            }))
+        }
+        "set_values" => {
+            if let Err(e) = apply_live_display_args(session, args) {
+                return tool_error(&e);
+            }
+            let vals = session.live.values();
+            let mut keys: Vec<String> = Vec::new();
+            let mut unknown: Vec<String> = Vec::new();
+            if let Some(schem) = session.live.current() {
+                let routed = route_schematic(&schem);
+                let kf = generate_keyframes_json(&schem, &routed);
+                keys = kf_keys_list(&kf);
+                let net_keys: std::collections::BTreeSet<String> = schem
+                    .nets
+                    .iter()
+                    .map(|n| format!("v({})", n.name))
+                    .collect();
+                unknown = unknown_keys(&kf, &vals)
+                    .into_iter()
+                    .filter(|k| !net_keys.contains(k))
+                    .collect();
+            }
+            let mut out = json!({
+                "values": vals,
+                "keys": keys,
+                "preview_mode": session.live.preview_mode(),
+                "caption": session.live.caption(),
+                "editor_url": editor_url(session),
+            });
+            if !unknown.is_empty() {
+                out["unknown_keys"] = json!(unknown);
+            }
+            text_result(out)
         }
         "get_notes" => {
             let all = args
@@ -1052,7 +1167,7 @@ fn handle_tool_call(
             };
             let mut meta = json!({
                 "path": out_path.display().to_string(),
-                "values": session.values,
+                "values": session.live.values(),
             });
             if !unknown.is_empty() {
                 meta["unknown_keys"] = json!(unknown);
@@ -1102,9 +1217,10 @@ fn handle_tool_call(
             }
             let mut structured =
                 build_render_payload(&schem, false, false, Some(&*session.live.history()));
-            let widget = render_inline_widget_html(&schem, &session.values);
+            let vals = session.live.values();
+            let widget = render_inline_widget_html(&schem, &vals);
             if let Some(obj) = structured.as_object_mut() {
-                obj.insert("values".into(), json!(session.values));
+                obj.insert("values".into(), json!(vals));
                 obj.insert("widget_html".into(), json!(widget));
             }
             json!({

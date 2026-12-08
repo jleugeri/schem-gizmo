@@ -10,9 +10,9 @@ use std::thread;
 
 use schem_layout::{
     CompactCircuitSpec, MutationOp, Schematic, apply_mutation, auto_place, build_render_payload,
-    build_schematic_from_spec, check_layout, export_spice, generate_keyframes_json, import_spice,
-    import_xschem, list_symbols_json, render_inline_widget_html, render_svg_with_mode,
-    route_schematic,
+    build_render_payload_from_routed, build_schematic_from_spec, check_layout, export_spice,
+    generate_keyframes_json, import_spice, import_xschem, list_symbols_json,
+    render_inline_widget_html, render_svg_with_mode, route_schematic,
 };
 use serde::Deserialize;
 use serde_json::Value as JsonValue;
@@ -37,6 +37,8 @@ pub const HTTP_API_ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/redo"),
     ("POST", "/api/save"),
     ("GET", "/api/live"),
+    ("GET", "/api/values"),
+    ("POST", "/api/values"),
     ("GET", "/api/notes"),
     ("POST", "/api/notes"),
     ("POST", "/api/notes/resolve"),
@@ -83,11 +85,22 @@ fn serve(listener: TcpListener, root: Arc<PathBuf>, live: Arc<LiveSession>, host
 
 /// Render payload plus live-session info (version, hosted flag) and layout issues.
 fn payload(live: &LiveSession, schem: &Schematic, show_grid: bool, hosted: bool) -> JsonValue {
-    let mut p = build_render_payload(schem, show_grid, true, Some(&*live.history()));
+    let routed = route_schematic(schem);
+    let mut p =
+        build_render_payload_from_routed(schem, &routed, show_grid, true, Some(&*live.history()));
     if let Some(obj) = p.as_object_mut() {
         obj.insert("version".into(), serde_json::json!(live.version()));
+        obj.insert(
+            "values_version".into(),
+            serde_json::json!(live.values_version()),
+        );
+        obj.insert("values".into(), serde_json::json!(live.values()));
+        obj.insert(
+            "preview_mode".into(),
+            serde_json::json!(live.preview_mode()),
+        );
+        obj.insert("caption".into(), serde_json::json!(live.caption()));
         obj.insert("live".into(), serde_json::json!(hosted));
-        let routed = route_schematic(schem);
         obj.insert(
             "issues".into(),
             serde_json::json!(check_layout(schem, &routed)),
@@ -102,6 +115,15 @@ fn payload(live: &LiveSession, schem: &Schematic, show_grid: bool, hosted: bool)
         );
     }
     p
+}
+
+fn values_status_json(live: &LiveSession) -> JsonValue {
+    serde_json::json!({
+        "values": live.values(),
+        "values_version": live.values_version(),
+        "preview_mode": live.preview_mode(),
+        "caption": live.caption(),
+    })
 }
 
 struct HttpRequest {
@@ -318,6 +340,18 @@ struct ResolveReq {
     id: u64,
     #[serde(default)]
     reply: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ValuesReq {
+    #[serde(default)]
+    values: BTreeMap<String, f32>,
+    #[serde(default)]
+    reset_values: bool,
+    #[serde(default)]
+    preview_mode: Option<bool>,
+    #[serde(default)]
+    caption: Option<String>,
 }
 
 fn default_true() -> bool {
@@ -593,11 +627,31 @@ fn handle_connection(
             }
             send_json(&mut stream, 200, &serde_json::json!({ "saved": saved }))
         }
-        ("GET", "/api/live") => send_json(
-            &mut stream,
-            200,
-            &serde_json::json!({ "version": live.version(), "live": hosted }),
-        ),
+        ("GET", "/api/live") => {
+            let mut v = values_status_json(live);
+            if let Some(obj) = v.as_object_mut() {
+                obj.insert("version".into(), serde_json::json!(live.version()));
+                obj.insert("live".into(), serde_json::json!(hosted));
+            }
+            send_json(&mut stream, 200, &v)
+        }
+        ("GET", "/api/values") => send_json(&mut stream, 200, &values_status_json(live)),
+        ("POST", "/api/values") => {
+            let body: ValuesReq = match serde_json::from_slice(&req.body) {
+                Ok(b) => b,
+                Err(e) => return send_error(&mut stream, 400, &format!("Invalid JSON: {e}")),
+            };
+            if body.reset_values || !body.values.is_empty() {
+                live.set_values(body.values, body.reset_values);
+            }
+            if let Some(p) = body.preview_mode {
+                live.set_preview_mode(p);
+            }
+            if let Some(c) = body.caption {
+                live.set_caption(Some(c));
+            }
+            send_json(&mut stream, 200, &values_status_json(live))
+        }
         ("GET", "/api/notes") => send_json(
             &mut stream,
             200,

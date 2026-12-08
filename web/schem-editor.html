@@ -365,8 +365,107 @@
       overflow: visible;
     }
     #btnNote.hidden, #liveBadge.hidden { display: none; }
+    .preview-caption {
+      font-size: 12px;
+      color: var(--accent);
+      background: var(--accent-soft);
+      border: 1px solid #bfdbfe;
+      border-radius: 999px;
+      padding: 2px 10px;
+      max-width: 46vw;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .preview-caption.hidden { display: none; }
+    body.preview-mode .edit-only,
+    body.preview-mode .inspector,
+    body.preview-mode .stage-footer,
+    body.preview-mode #infiniteGridSvg { display: none !important; }
+    body.preview-mode .workspace { grid-template-columns: minmax(0, 1fr); }
+    body.preview-mode #svgHost .schem-pin-hit,
+    body.preview-mode #svgHost .schem-waypoint,
+    body.preview-mode #svgHost .issue-marker { display: none !important; }
+    body.preview-mode #svgHost .schem-comp,
+    body.preview-mode #svgHost .schem-net,
+    body.preview-mode #svgHost .html-label-item { cursor: default; pointer-events: none; }
+    body.preview-mode #stageViewport.note-mode #svgHost .schem-comp,
+    body.preview-mode #stageViewport.note-mode #svgHost .schem-net { pointer-events: auto; cursor: crosshair; }
+    .signal-panel {
+      position: absolute;
+      bottom: 14px;
+      left: 14px;
+      max-width: calc(100% - 175px);
+      max-height: 36vh;
+      overflow-y: auto;
+      z-index: 25;
+      background: rgba(255, 255, 255, 0.94);
+      backdrop-filter: blur(6px);
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      box-shadow: 0 6px 20px rgba(15, 23, 42, 0.11);
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .signal-panel.hidden { display: none; }
+    .signal-panel-hdr {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+    .signal-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 10px;
+      align-items: center;
+    }
+    .signal-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 7px;
+      border-radius: 7px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 11.5px;
+    }
+    .signal-item input[type="range"] {
+      width: 72px;
+      margin: 0;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    .signal-toggle {
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 700;
+      font-family: var(--mono);
+      min-width: 30px;
+      justify-content: center;
+    }
+    .signal-toggle.hi { background: #fff7ed; color: #c2410c; border-color: #fdba74; }
+    .signal-toggle.lo { background: #eff6ff; color: #1d4ed8; border-color: #93c5fd; }
+    .signal-val { min-width: 34px; text-align: right; color: var(--muted); font-size: 11px; }
     .issue-marker { pointer-events: auto; cursor: help; }
     .note-marker { pointer-events: auto; cursor: help; }
+    .notes-scroll {
+      max-height: 132px;
+      overflow-y: auto;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 2px 8px;
+      background: var(--bg);
+    }
+    .notes-scroll .issue-row:last-child { border-bottom: none; }
     .issue-row { font-size: 11px; padding: 3px 0; border-bottom: 1px solid var(--border, #e2e8f0); cursor: pointer; }
     .issue-row .sev { font-weight: 600; margin-right: 4px; }
     .issue-row .sev.error { color: #dc2626; } .issue-row .sev.warn { color: #d97706; } .issue-row .sev.info { color: #64748b; }
@@ -386,20 +485,21 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 4px;
-      padding: 1px 5px;
-      border-radius: 4px;
+      gap: 0.3em;
+      padding: 0.08em 0.38em;
+      border-radius: 0.3em;
       background: transparent;
       border: 1px solid transparent;
       color: #0f172a;
-      font-size: 13px;
+      /* Labels live in an HTML overlay: scale them with the camera zoom like the SVG. */
+      font-size: calc(13px * var(--label-zoom, 1));
       line-height: 1.2;
       white-space: nowrap;
       user-select: none;
       transition: background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
     }
     .html-probe-label .schem-label-box {
-      font-size: 11.5px;
+      font-size: calc(11.5px * var(--label-zoom, 1));
     }
     .html-label-item:hover .schem-label-box {
       background: rgba(255, 255, 255, 0.96);
@@ -408,7 +508,7 @@
     }
     .probe-val {
       font-family: var(--mono);
-      font-size: 11px;
+      font-size: 0.95em;
       color: #334155;
     }
     #svgHost svg .selected-comp .schem-comp-sel-ring {
@@ -539,7 +639,7 @@
 <body>
   <div class="app">
     <header class="topbar">
-      <div class="menu-wrap">
+      <div class="menu-wrap edit-only">
         <button type="button" id="btnFileMenu" title="File operations">File ▾</button>
         <div class="dropdown-menu hidden" id="fileMenu">
           <button type="button" class="dropdown-item" id="btnNewSchem">New Blank Schematic</button>
@@ -558,36 +658,38 @@
         </div>
       </div>
       <span id="schemTitleLabel" class="schem-title-pill">Untitled</span>
-      <div class="sep"></div>
+      <span id="previewCaption" class="preview-caption hidden"></span>
+      <div class="sep edit-only"></div>
 
       <input type="file" id="schFileInput" class="hidden" accept=".sch,.sp,.cir,.spice,.net">
-      <div class="add-wrap">
+      <div class="add-wrap edit-only">
         <button type="button" id="btnAddMenu" title="Add component or block">+ Add ▾</button>
         <div class="palette-popover hidden" id="addPalette"></div>
       </div>
-      <button type="button" id="btnWireMode" title="Click pins or nets to wire them (W)">Wire (W)</button>
-      <div class="sep"></div>
+      <button type="button" class="edit-only" id="btnWireMode" title="Click pins or nets to wire them (W)">Wire (W)</button>
+      <div class="sep edit-only"></div>
 
-      <button type="button" id="btnAutoPlace">Auto-Place</button>
-      <button type="button" class="icon-btn" id="btnUndo" title="Undo (Cmd/Ctrl+Z)" aria-label="Undo" disabled>
+      <button type="button" class="edit-only" id="btnAutoPlace">Auto-Place</button>
+      <button type="button" class="icon-btn edit-only" id="btnUndo" title="Undo (Cmd/Ctrl+Z)" aria-label="Undo" disabled>
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
       </button>
-      <button type="button" class="icon-btn" id="btnRedo" title="Redo (Cmd/Ctrl+Shift+Z)" aria-label="Redo" disabled>
+      <button type="button" class="icon-btn edit-only" id="btnRedo" title="Redo (Cmd/Ctrl+Shift+Z)" aria-label="Redo" disabled>
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>
       </button>
-      <div class="sep"></div>
+      <div class="sep edit-only"></div>
 
-      <button type="button" id="btnToggleHops" title="Toggle straight crossings vs curved bridge hops">Crossings: Straight</button>
-      <button type="button" id="btnToggleRails" class="active" title="Horizontally align local VDD/GND symbols">Align Supplies: On</button>
-      <button type="button" id="btnTogglePortSymbols" class="active" title="Draw input ports as pentagons and output ports as diamonds">Port Symbols: On</button>
-      <button type="button" id="btnProbeVis" title="Toggle showing probes only for the selected item vs all probes">Probes: Selected</button>
-      <button type="button" id="btnToggleGrid" class="active">Grid</button>
+      <button type="button" class="edit-only" id="btnToggleHops" title="Toggle straight crossings vs curved bridge hops">Crossings: Straight</button>
+      <button type="button" class="active edit-only" id="btnToggleRails" title="Horizontally align local VDD/GND symbols">Align Supplies: On</button>
+      <button type="button" class="active edit-only" id="btnTogglePortSymbols" title="Draw input ports as pentagons and output ports as diamonds">Port Symbols: On</button>
+      <button type="button" class="edit-only" id="btnProbeVis" title="Toggle showing probes only for the selected item vs all probes">Probes: Selected</button>
+      <button type="button" class="active edit-only" id="btnToggleGrid">Grid</button>
 
       <div class="spacer"></div>
+      <button type="button" id="btnPreviewMode" title="Pure preview mode (P): clean view with live signal controls">Preview</button>
       <button type="button" id="btnNote" class="hidden" title="Note tool (N): click a spot to leave a note for Claude">Note</button>
       <span id="liveBadge" class="badge ok hidden" title="Shared with the MCP session: changes from Claude appear here">live</span>
-      <span id="issuesBadge" class="badge ok" title="Layout issues (click to list)" style="cursor:pointer">no issues</span>
-      <span id="routeBadge" class="badge ok">0 crossings</span>
+      <span id="issuesBadge" class="badge ok edit-only" title="Layout issues (click to list)" style="cursor:pointer">no issues</span>
+      <span id="routeBadge" class="badge ok edit-only">0 crossings</span>
     </header>
 
     <div class="workspace">
@@ -609,6 +711,7 @@
             <div class="muted" style="padding:20px">Loading schematic…</div>
           </div>
           <div class="mode-pill hidden" id="modePill"></div>
+          <div class="signal-panel hidden" id="signalPanel"></div>
           <div class="zoom-controls">
             <button type="button" class="sm icon-btn" id="btnZoomOut" title="Zoom out" aria-label="Zoom out">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="5" y1="12" x2="19" y2="12"/></svg>
@@ -829,6 +932,21 @@
     </div>
   </div>
 
+  <div class="modal-backdrop hidden" id="noteModal">
+    <div class="modal-card" style="width:min(440px,92vw)">
+      <div class="section-title" style="margin:0"><span id="noteTitle">Note for Claude</span></div>
+      <textarea id="noteText" rows="4" placeholder="Your question or remark…"
+        style="font:inherit;font-size:13px;padding:8px;border-radius:6px;border:1px solid var(--border-strong);background:var(--surface);color:var(--ink);resize:vertical"></textarea>
+      <div class="row" style="justify-content:space-between;align-items:center">
+        <span style="font-size:11px;color:var(--muted, #64748b)">Enter to send · Shift+Enter new line · Esc to cancel</span>
+        <span class="row" style="gap:6px">
+          <button type="button" class="sm" id="btnNoteCancel">Cancel</button>
+          <button type="button" class="sm primary" id="btnNoteSave">Send</button>
+        </span>
+      </div>
+    </div>
+  </div>
+
   <div class="modal-backdrop hidden" id="spiceModal">
     <div class="modal-card">
       <div class="section-title" style="margin:0">
@@ -876,8 +994,18 @@
       version: 0,
       live: false,
       noteMode: false,
+      keyframes: { base: {}, keys: {} },
+      values: {},
+      animPhase: {},
+      valuesVersion: 0,
+      previewMode: false,
+      initialUrlPreview: ['1', 'true'].includes(new URLSearchParams(window.location.search).get('preview')),
+      caption: null,
+      showAllNetsSignals: false,
+      probeValMirrors: new Map(),
     };
 
+    const SVG_NS = 'http://www.w3.org/2000/svg';
     const $ = (id) => document.getElementById(id);
     let toastTimer = null;
     function showToast(msg) {
@@ -977,14 +1105,31 @@
       state.componentPins = data.component_pins || {};
       state.history = data.history || { can_undo: false, can_redo: false };
       state.svgHtml = data.svg || '';
+      state.keyframes = data.keyframes || { base: {}, keys: {} };
       state.issues = data.issues || [];
       if (typeof data.version === 'number') state.version = data.version;
+      if (typeof data.values_version === 'number') state.valuesVersion = data.values_version;
+      if (data.values && typeof data.values === 'object') state.values = { ...data.values };
+      if ('caption' in data) state.caption = data.caption || null;
+      if (typeof data.preview_mode === 'boolean') {
+        if (state.initialUrlPreview && !data.preview_mode) {
+          state.previewMode = true;
+          state.initialUrlPreview = false;
+          pushValuesToServer({ preview_mode: true }, true);
+        } else {
+          state.previewMode = data.preview_mode;
+          state.initialUrlPreview = false;
+        }
+      }
       if (typeof data.live === 'boolean') state.live = data.live;
       $('schemTitleLabel').textContent = state.schematic?.name || 'Untitled';
       renderFileMenuList();
       updateToolbarToggles();
+      applyPreviewUi();
       mountSvg();
       renderSidebar();
+      renderSignalPanel();
+      applySignalValues();
       updateLiveUi();
     }
 
@@ -1065,6 +1210,7 @@
         wrap.style.top = `${(panY - oy * zoom).toFixed(2)}px`;
         svg.style.width = `${(vbW * zoom).toFixed(2)}px`;
         svg.style.height = `${(vbH * zoom).toFixed(2)}px`;
+        wrap.style.setProperty('--label-zoom', zoom.toFixed(4));
       }
       const gridSvg = $('infiniteGridSvg');
       if (gridSvg) {
@@ -1128,6 +1274,7 @@
 
     function buildHtmlLabelsOverlay(svg, overlay) {
       overlay.innerHTML = '';
+      state.probeValMirrors.clear();
       const vbW = state.svgMeta.vbW || 1;
       const vbH = state.svgMeta.vbH || 1;
 
@@ -1233,6 +1380,7 @@
         const valSpan = document.createElement('span');
         valSpan.className = 'probe-val';
         valSpan.textContent = readout;
+        if (probeId) state.probeValMirrors.set(`probe-${probeId}-val`, valSpan);
         box.append(texSpan, valSpan);
         item.appendChild(box);
         overlay.appendChild(item);
@@ -1384,7 +1532,7 @@
     }
 
     function probeMatchesSelection(el, pinNetId) {
-      if (state.showAllProbes) return true;
+      if (state.showAllProbes || state.previewMode) return true;
       const pid = el.getAttribute('data-probe') || '';
       const pComp = el.getAttribute('data-probe-comp') || '';
       const pComps = (el.getAttribute('data-probe-comps') || '').split(',').filter(Boolean);
@@ -1417,7 +1565,7 @@
 
     function updateProbeVisibility(svg) {
       if (!svg) return;
-      svg.classList.toggle('probes-selected-only', !state.showAllProbes);
+      svg.classList.toggle('probes-selected-only', !(state.showAllProbes || state.previewMode));
       let pinNetId = null;
       if (state.selectedPin && state.schematic) {
         const n = state.schematic.nets.find((net) =>
@@ -1631,13 +1779,12 @@
     }
 
     function wireSvgInteractions(svg) {
-      const SVG_NS = 'http://www.w3.org/2000/svg';
       const ox = parseFloat(svg.getAttribute('data-origin-x') || '0');
       const oy = parseFloat(svg.getAttribute('data-origin-y') || '0');
       const cellPx = parseFloat(svg.getAttribute('data-cell-px') || '30');
 
       const startCompDrag = (compId, ev) => {
-        if (state.placingSpec || state.wireMode) return;
+        if (state.previewMode || state.placingSpec || state.wireMode) return;
         ev.stopPropagation();
         const compEl = svg.querySelector(`.schem-comp[data-comp="${CSS.escape(compId)}"]`);
         const comp = state.schematic.components.find((c) => c.id === compId);
@@ -1882,6 +2029,41 @@
       });
     }
 
+    function appendHoppedAxisSegment(d, p0, p1, fixedCoord, isHoriz, startNetId, hopR) {
+      if (Math.abs(p1 - p0) <= 0.5) return d;
+      const pt = (v) => (isHoriz ? `${v.toFixed(2)},${fixedCoord.toFixed(2)}` : `${fixedCoord.toFixed(2)},${v.toFixed(2)}`);
+      const hops = [];
+      const lo = Math.min(p0, p1);
+      const hi = Math.max(p0, p1);
+      for (const rnet of (state.routed?.nets || [])) {
+        if (rnet.net_id === startNetId) continue;
+        for (const seg of (rnet.segments_px || [])) {
+          const isPerp = isHoriz ? Math.abs(seg.x1 - seg.x2) < 0.5 : Math.abs(seg.y1 - seg.y2) < 0.5;
+          if (!isPerp) continue;
+          const cross = isHoriz ? seg.x1 : seg.y1;
+          const spanLo = isHoriz ? Math.min(seg.y1, seg.y2) : Math.min(seg.x1, seg.x2);
+          const spanHi = isHoriz ? Math.max(seg.y1, seg.y2) : Math.max(seg.x1, seg.x2);
+          if (spanLo < fixedCoord - 1.0 && spanHi > fixedCoord + 1.0 && cross > lo + hopR + 1.0 && cross < hi - hopR - 1.0) {
+            hops.push(cross);
+          }
+        }
+      }
+      if (hops.length === 0) return `${d} L ${pt(p1)}`;
+      const forward = p1 >= p0;
+      hops.sort((a, b) => (forward ? a - b : b - a));
+      let cur = p0;
+      for (const xc of hops) {
+        const pb = forward ? Math.max(cur, xc - hopR) : Math.min(cur, xc + hopR);
+        const pa = forward ? Math.min(p1, xc + hopR) : Math.max(p1, xc - hopR);
+        if (forward ? pa <= pb + 0.5 : pb <= pa + 0.5) continue;
+        const r = Math.abs(pa - pb) * 0.5;
+        d += ` L ${pt(pb)} A ${r.toFixed(2)},${r.toFixed(2)} 0 0 ${forward ? 1 : 0} ${pt(pa)}`;
+        cur = pa;
+      }
+      if (forward ? cur < p1 - 0.1 : cur > p1 + 0.1) d += ` L ${pt(p1)}`;
+      return d;
+    }
+
     function buildPreviewWirePathD(svg, sx, sy, rawX, rawY, startComp, startPin) {
       const { ox, oy, cellPx } = state.svgMeta;
       let tx = ox + Math.round((rawX - ox) / cellPx) * cellPx;
@@ -1904,116 +2086,16 @@
       const useHop = state.schematic?.options?.crossing_style === 'hop';
       const hopR = state.schematic?.options?.hop_radius_px || 5.5;
       let d = `M ${sx.toFixed(2)},${sy.toFixed(2)}`;
-
-      let startNetId = null;
-      if (useHop && state.schematic?.nets) {
-        const sn = state.schematic.nets.find((n) =>
-          n.pins.some((pr) => pr.comp === startComp && pr.pin === startPin)
-        );
-        if (sn) startNetId = sn.id;
+      if (!useHop) {
+        if (Math.abs(tx - sx) > 0.5) d += ` L ${tx.toFixed(2)},${sy.toFixed(2)}`;
+        if (Math.abs(ty - sy) > 0.5) d += ` L ${tx.toFixed(2)},${ty.toFixed(2)}`;
+        return d;
       }
-
-      // Horizontal leg: (sx, sy) -> (tx, sy)
-      if (Math.abs(tx - sx) > 0.5) {
-        if (!useHop) {
-          d += ` L ${tx.toFixed(2)},${sy.toFixed(2)}`;
-        } else {
-          const lo = Math.min(sx, tx);
-          const hi = Math.max(sx, tx);
-          const hopXs = [];
-          for (const rnet of (state.routed?.nets || [])) {
-            if (rnet.net_id === startNetId) continue;
-            for (const seg of (rnet.segments_px || [])) {
-              if (Math.abs(seg.x1 - seg.x2) < 0.5) {
-                const vx = seg.x1;
-                const y0 = Math.min(seg.y1, seg.y2);
-                const y1 = Math.max(seg.y1, seg.y2);
-                if (y0 < sy - 1.0 && y1 > sy + 1.0 && vx > lo + hopR + 1.0 && vx < hi - hopR - 1.0) {
-                  hopXs.push(vx);
-                }
-              }
-            }
-          }
-          if (hopXs.length === 0) {
-            d += ` L ${tx.toFixed(2)},${sy.toFixed(2)}`;
-          } else if (tx >= sx) {
-            hopXs.sort((a, b) => a - b);
-            let cur = sx;
-            for (const xc of hopXs) {
-              const pb = Math.max(cur, xc - hopR);
-              const pa = Math.min(tx, xc + hopR);
-              if (pa <= pb + 0.5) continue;
-              const r = (pa - pb) * 0.5;
-              d += ` L ${pb.toFixed(2)},${sy.toFixed(2)} A ${r.toFixed(2)},${r.toFixed(2)} 0 0 1 ${pa.toFixed(2)},${sy.toFixed(2)}`;
-              cur = pa;
-            }
-            if (cur < tx - 0.1) d += ` L ${tx.toFixed(2)},${sy.toFixed(2)}`;
-          } else {
-            hopXs.sort((a, b) => b - a);
-            let cur = sx;
-            for (const xc of hopXs) {
-              const pb = Math.min(cur, xc + hopR);
-              const pa = Math.max(tx, xc - hopR);
-              if (pb <= pa + 0.5) continue;
-              const r = (pb - pa) * 0.5;
-              d += ` L ${pb.toFixed(2)},${sy.toFixed(2)} A ${r.toFixed(2)},${r.toFixed(2)} 0 0 0 ${pa.toFixed(2)},${sy.toFixed(2)}`;
-              cur = pa;
-            }
-            if (cur > tx + 0.1) d += ` L ${tx.toFixed(2)},${sy.toFixed(2)}`;
-          }
-        }
-      }
-
-      // Vertical leg: (tx, sy) -> (tx, ty)
-      if (Math.abs(ty - sy) > 0.5) {
-        if (!useHop) {
-          d += ` L ${tx.toFixed(2)},${ty.toFixed(2)}`;
-        } else {
-          const lo = Math.min(sy, ty);
-          const hi = Math.max(sy, ty);
-          const hopYs = [];
-          for (const rnet of (state.routed?.nets || [])) {
-            if (rnet.net_id === startNetId) continue;
-            for (const seg of (rnet.segments_px || [])) {
-              if (Math.abs(seg.y1 - seg.y2) < 0.5) {
-                const hy = seg.y1;
-                const x0 = Math.min(seg.x1, seg.x2);
-                const x1 = Math.max(seg.x1, seg.x2);
-                if (x0 < tx - 1.0 && x1 > tx + 1.0 && hy > lo + hopR + 1.0 && hy < hi - hopR - 1.0) {
-                  hopYs.push(hy);
-                }
-              }
-            }
-          }
-          if (hopYs.length === 0) {
-            d += ` L ${tx.toFixed(2)},${ty.toFixed(2)}`;
-          } else if (ty >= sy) {
-            hopYs.sort((a, b) => a - b);
-            let cur = sy;
-            for (const yc of hopYs) {
-              const pb = Math.max(cur, yc - hopR);
-              const pa = Math.min(ty, yc + hopR);
-              if (pa <= pb + 0.5) continue;
-              const r = (pa - pb) * 0.5;
-              d += ` L ${tx.toFixed(2)},${pb.toFixed(2)} A ${r.toFixed(2)},${r.toFixed(2)} 0 0 1 ${tx.toFixed(2)},${pa.toFixed(2)}`;
-              cur = pa;
-            }
-            if (cur < ty - 0.1) d += ` L ${tx.toFixed(2)},${ty.toFixed(2)}`;
-          } else {
-            hopYs.sort((a, b) => b - a);
-            let cur = sy;
-            for (const yc of hopYs) {
-              const pb = Math.min(cur, yc + hopR);
-              const pa = Math.max(ty, yc - hopR);
-              if (pb <= pa + 0.5) continue;
-              const r = (pb - pa) * 0.5;
-              d += ` L ${tx.toFixed(2)},${pb.toFixed(2)} A ${r.toFixed(2)},${r.toFixed(2)} 0 0 0 ${tx.toFixed(2)},${pa.toFixed(2)}`;
-              cur = pa;
-            }
-            if (cur > ty + 0.1) d += ` L ${tx.toFixed(2)},${ty.toFixed(2)}`;
-          }
-        }
-      }
+      const startNetId = state.schematic?.nets?.find((n) =>
+        n.pins.some((pr) => pr.comp === startComp && pr.pin === startPin)
+      )?.id ?? null;
+      d = appendHoppedAxisSegment(d, sx, tx, sy, true, startNetId, hopR);
+      d = appendHoppedAxisSegment(d, sy, ty, tx, false, startNetId, hopR);
       return d;
     }
 
@@ -2025,14 +2107,16 @@
     }
 
     function setupInfiniteViewport() {
-      const SVG_NS = 'http://www.w3.org/2000/svg';
       const vp = $('stageViewport');
       if (!vp) return;
       let suppressNextClick = false;
 
       vp.addEventListener('pointerdown', (ev) => {
-        if (ev.target.closest('.zoom-controls')) return;
-        const isPanTrigger = ev.button === 1 || (ev.button === 0 && state.spaceDown) || (ev.button === 0 && !state.placingSpec && !ev.target.closest('.schem-comp, .schem-pin-hit, .schem-net, .schem-waypoint, .html-label-item'));
+        if (ev.target.closest('.zoom-controls, .signal-panel')) return;
+        const isPanTrigger = ev.button === 1
+          || (ev.button === 0 && state.spaceDown)
+          || (ev.button === 0 && state.previewMode && !state.noteMode)
+          || (ev.button === 0 && !state.placingSpec && !ev.target.closest('.schem-comp, .schem-pin-hit, .schem-net, .schem-waypoint, .html-label-item'));
         if (!isPanTrigger) return;
         ev.preventDefault();
         const startX = ev.clientX;
@@ -2149,7 +2233,8 @@
           suppressNextClick = false;
           return;
         }
-        if (ev.target.closest('.zoom-controls')) return;
+        if (ev.target.closest('.zoom-controls, .signal-panel')) return;
+        if (state.previewMode) return;
         const svg = $('svgHost')?.querySelector('svg');
         if (!svg) return;
 
@@ -2285,32 +2370,8 @@
       renderSidebar();
     }
 
-    // Tab / Shift-Tab: cycle the selection through the components under the mouse (to reach one
-    // hidden under another), or through all components in reading order when none is under it.
     const tabCycle = { x: null, y: null };
     window.addEventListener('mousemove', (ev) => { tabCycle.x = ev.clientX; tabCycle.y = ev.clientY; }, { passive: true });
-    window.addEventListener('keydown', (ev) => {
-      if (ev.key !== 'Tab' || ev.ctrlKey || ev.metaKey || ev.altKey) return;
-      if (ev.target.closest && ev.target.closest('input, textarea, select, [contenteditable]')) return;
-      const comps = state.schematic?.components || [];
-      if (!comps.length) return;
-      ev.preventDefault();
-      let ids = [];
-      if (tabCycle.x != null) {
-        for (const el of document.elementsFromPoint(tabCycle.x, tabCycle.y)) {
-          const g = el.closest && el.closest('#svgHost [data-comp]');
-          const id = g && g.getAttribute('data-comp');
-          if (id && !ids.includes(id) && comps.some((c) => c.id === id)) ids.push(id);
-        }
-      }
-      if (ids.length < 2) {
-        ids = [...comps].sort((a, b) => (a.gy - b.gy) || (a.gx - b.gx) || a.id.localeCompare(b.id)).map((c) => c.id);
-      }
-      const i = ids.indexOf(state.selectedComp);
-      const next = i < 0 ? (ev.shiftKey ? ids.length - 1 : 0) : (i + (ev.shiftKey ? -1 : 1) + ids.length) % ids.length;
-      selectComponent(ids[next]);
-      showToast(`${ids[next]}  (${next + 1}/${ids.length})`);
-    });
 
     function selectComponent(id) {
       state.selectedComp = id;
@@ -3105,19 +3166,25 @@
       }
       if (ev.key === 'Escape') {
         ev.preventDefault();
+        if (!$('noteModal').classList.contains('hidden')) {
+          closeNoteModal(null);
+          return;
+        }
         if (!$('spiceModal').classList.contains('hidden')) {
           $('spiceModal').classList.add('hidden');
           return;
         }
-        if (!$('fileMenu').classList.contains('hidden') || !$('addPalette').classList.contains('hidden')) {
+        if (!$('fileMenu').classList.contains('hidden') || !$('addPalette').classList.contains('hidden') || !$('optimizerMenu').classList.contains('hidden')) {
           $('fileMenu').classList.add('hidden');
           $('addPalette').classList.add('hidden');
+          $('optimizerMenu').classList.add('hidden');
           return;
         }
         if (state.activeDragCancel) {
           state.activeDragCancel();
           return;
         }
+        if (state.noteMode) { setNoteMode(false); return; }
         if (state.placingSpec) { setPlacingSpec(null); return; }
         if (state.wireMode) { setWireMode(false); return; }
         if (document.activeElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) {
@@ -3126,13 +3193,45 @@
         clearSelection();
         return;
       }
+      if (!$('noteModal').classList.contains('hidden')) return;
       if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'z') {
         ev.preventDefault();
         if (ev.shiftKey) doRedo();
         else doUndo();
         return;
       }
-      if (document.activeElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
+      if (document.activeElement && ['INPUT', 'TEXTAREA', 'SELECT', '[contenteditable]'].includes(document.activeElement.tagName)) return;
+      if (ev.key === 'p' || ev.key === 'P') {
+        ev.preventDefault();
+        setPreviewMode(!state.previewMode, true);
+        return;
+      }
+      if ((ev.key === 'n' || ev.key === 'N') && state.live) {
+        setNoteMode(!state.noteMode);
+        return;
+      }
+      if (state.previewMode) return;
+      if (ev.key === 'Tab' && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+        const comps = state.schematic?.components || [];
+        if (!comps.length) return;
+        ev.preventDefault();
+        let ids = [];
+        if (tabCycle.x != null) {
+          for (const el of document.elementsFromPoint(tabCycle.x, tabCycle.y)) {
+            const g = el.closest && el.closest('#svgHost [data-comp]');
+            const id = g && g.getAttribute('data-comp');
+            if (id && !ids.includes(id) && comps.some((c) => c.id === id)) ids.push(id);
+          }
+        }
+        if (ids.length < 2) {
+          ids = [...comps].sort((a, b) => (a.gy - b.gy) || (a.gx - b.gx) || a.id.localeCompare(b.id)).map((c) => c.id);
+        }
+        const i = ids.indexOf(state.selectedComp);
+        const next = i < 0 ? (ev.shiftKey ? ids.length - 1 : 0) : (i + (ev.shiftKey ? -1 : 1) + ids.length) % ids.length;
+        selectComponent(ids[next]);
+        showToast(`${ids[next]}  (${next + 1}/${ids.length})`);
+        return;
+      }
       if (ev.key === 'w' || ev.key === 'W') { setWireMode(!state.wireMode, false); return; }
       if (!state.selectedComp) return;
       if (ev.key === 'r' || ev.key === 'R') mutate({ op: 'rotate_comp', id: state.selectedComp });
@@ -3163,7 +3262,6 @@
     // ---------------------------------------------------------------------------------------------
     // Layout issues, review notes, coordinate readout, live session sync
     // ---------------------------------------------------------------------------------------------
-    const SVGNS = 'http://www.w3.org/2000/svg';
     function gridToSvg(gx, gy) {
       return [state.svgMeta.ox + gx * state.svgMeta.cellPx, state.svgMeta.oy + gy * state.svgMeta.cellPx];
     }
@@ -3176,10 +3274,10 @@
 
     function drawIssueAndNoteMarkers(svg) {
       svg.querySelector('#issue-markers')?.remove();
-      const g = document.createElementNS(SVGNS, 'g');
+      const g = document.createElementNS(SVG_NS, 'g');
       g.id = 'issue-markers';
       (state.issues || []).filter((i) => i.at && i.severity !== 'info').forEach((i) => {
-        const c = document.createElementNS(SVGNS, 'circle');
+        const c = document.createElementNS(SVG_NS, 'circle');
         c.setAttribute('cx', i.at[0]);
         c.setAttribute('cy', i.at[1]);
         c.setAttribute('r', '9');
@@ -3188,20 +3286,20 @@
         c.setAttribute('stroke-width', '2');
         c.setAttribute('stroke-dasharray', i.severity === 'error' ? '' : '3 2');
         c.setAttribute('class', 'issue-marker');
-        const t = document.createElementNS(SVGNS, 'title');
+        const t = document.createElementNS(SVG_NS, 'title');
         t.textContent = `[${i.severity}] ${i.message}`;
         c.appendChild(t);
         g.appendChild(c);
       });
       (state.notes || []).forEach((n) => {
         const [x, y] = gridToSvg(n.gx, n.gy);
-        const m = document.createElementNS(SVGNS, 'g');
+        const m = document.createElementNS(SVG_NS, 'g');
         m.setAttribute('class', 'note-marker');
         m.setAttribute('transform', `translate(${x},${y})`);
         m.innerHTML = `<rect x="-8" y="-20" width="16" height="14" rx="3" fill="${n.resolved ? '#16a34a' : '#7c3aed'}" opacity="0.9"/>`
           + `<text x="0" y="-10" text-anchor="middle" font-size="9" font-family="ui-monospace,monospace" fill="#fff">${n.id}</text>`
           + `<circle r="2.5" fill="${n.resolved ? '#16a34a' : '#7c3aed'}"/>`;
-        const t = document.createElementNS(SVGNS, 'title');
+        const t = document.createElementNS(SVG_NS, 'title');
         t.textContent = `Note ${n.id}: ${n.text}` + (n.resolved ? `\n✓ ${n.reply || 'resolved'}` : '');
         m.appendChild(t);
         g.appendChild(m);
@@ -3236,12 +3334,16 @@
       if (nl) {
         const notes = state.notes || [];
         nl.innerHTML = notes.length ? '<div class="prop-label" style="margin-bottom:4px">Notes for Claude</div>' : '';
+        // Notes scroll in a small box instead of pushing the rest of the sidebar down.
+        const box = document.createElement('div');
+        box.className = 'notes-scroll';
+        if (notes.length) nl.appendChild(box);
         notes.forEach((n) => {
           const row = document.createElement('div');
           row.className = 'issue-row';
           row.innerHTML = `<span class="sev ${n.resolved ? 'info' : 'warn'}">#${n.id}</span>${escapeHtml(n.text)}`
             + (n.resolved ? `<div class="muted">✓ ${escapeHtml(n.reply || 'resolved')}</div>` : '');
-          nl.appendChild(row);
+          box.appendChild(row);
         });
       }
     }
@@ -3265,8 +3367,7 @@
     function setupLiveFeatures() {
       $('btnNote').addEventListener('click', () => setNoteMode(!state.noteMode));
       $('issuesBadge').addEventListener('click', () => {
-        state.selectedComp = null; state.selectedNet = null; state.selectedPin = null; state.multiSelected = [];
-        renderSidebar();
+        clearSelection();
         $('issuesList')?.scrollIntoView({ behavior: 'smooth' });
       });
       $('netDrawSelect').addEventListener('change', () => {
@@ -3372,11 +3473,6 @@
         const cut = (state.routed?.nets || []).filter((n) => (n.parts || 1) > 1);
         showToast(cut.length ? `Cut: ${cut.map((n) => `${n.name} (${n.parts})`).join(', ')}` : 'No cut improves the drawing');
       });
-      window.addEventListener('keydown', (ev) => {
-        if (ev.target.closest && ev.target.closest('input, textarea')) return;
-        if ((ev.key === 'n' || ev.key === 'N') && state.live) setNoteMode(!state.noteMode);
-        if (ev.key === 'Escape' && state.noteMode) setNoteMode(false);
-      });
 
       const host = $('svgHost');
       // Coordinate + pin readout under the cursor.
@@ -3417,7 +3513,7 @@
           ? `${pinEl.getAttribute('data-comp')}.${pinEl.getAttribute('data-pin')}`
           : (el ? (el.getAttribute('data-comp') || el.getAttribute('data-net-name') || el.getAttribute('data-net')) : null);
         setNoteMode(false);
-        const text = window.prompt(`Note for Claude at (${gx},${gy})${target ? ' on ' + target : ''}:`);
+        const text = await askNote(`Note for Claude at (${gx},${gy})${target ? ' on ' + target : ''}`);
         if (!text || !text.trim()) return;
         try {
           await apiPost('/api/notes', { gx, gy, target, text: text.trim() });
@@ -3426,13 +3522,16 @@
         } catch (e) { showToast(`Note failed: ${e.message}`); }
       }, { capture: true });
 
-      // Live session: follow changes made through MCP.
+      // Live session: follow circuit + signal values + preview mode changes from MCP or other tabs.
       setInterval(async () => {
-        if (!state.live) return;
         try {
           const r = await fetch('/api/live');
           if (!r.ok) return;
           const j = await r.json();
+          if (typeof j.live === 'boolean' && j.live !== state.live) {
+            state.live = j.live;
+            updateLiveUi();
+          }
           if (j.version !== state.version) {
             state.version = j.version;
             const params = new URLSearchParams();
@@ -3441,10 +3540,348 @@
             const data = await res.json();
             applyResponse(data);
             refreshNotes();
+          } else if (typeof j.values_version === 'number' && j.values_version !== state.valuesVersion) {
+            state.valuesVersion = j.values_version;
+            state.values = (j.values && typeof j.values === 'object') ? { ...j.values } : {};
+            state.caption = j.caption || null;
+            if (typeof j.preview_mode === 'boolean') state.previewMode = j.preview_mode;
+            applyPreviewUi();
+            renderSignalPanel();
+            applySignalValues();
           }
         } catch (_) {}
-      }, 1000);
+      }, 400);
     }
+
+    function lerpVal(a, b, t) {
+      if (typeof a === 'number' && typeof b === 'number') return a + (b - a) * t;
+      if (Array.isArray(a) && Array.isArray(b)) return a.map((x, i) => x + (b[i] - x) * t);
+      if (a && b && typeof a === 'object') {
+        const out = {};
+        for (const k of Object.keys(a)) out[k] = a[k] + (b[k] - a[k]) * t;
+        return out;
+      }
+      return b;
+    }
+
+    function evalKey(stops, c) {
+      if (!stops || !stops.length) return {};
+      if (c <= stops[0].coord) return stops[0].values || {};
+      if (c >= stops[stops.length - 1].coord) return stops[stops.length - 1].values || {};
+      for (let i = 0; i < stops.length - 1; i++) {
+        const s0 = stops[i], s1 = stops[i + 1];
+        if (c >= s0.coord && c <= s1.coord) {
+          const t = (c - s0.coord) / Math.max(1e-6, s1.coord - s0.coord);
+          const out = {};
+          for (const k of Object.keys(s0.values || {})) {
+            out[k] = lerpVal(s0.values[k], (s1.values || {})[k] ?? s0.values[k], t);
+          }
+          return out;
+        }
+      }
+      return stops[0].values || {};
+    }
+
+    const VOLTAGE_STOPS = [
+      { coord: -0.25, c: [0.263, 0.220, 0.792, 1.0] },
+      { coord: 0.0, c: [0.145, 0.388, 0.922, 1.0] },
+      { coord: 0.5, c: [0.392, 0.455, 0.545, 1.0] },
+      { coord: 1.0, c: [0.918, 0.345, 0.047, 1.0] },
+      { coord: 1.25, c: [0.859, 0.153, 0.467, 1.0] },
+    ];
+
+    function voltageColorRgba(v) {
+      const s = VOLTAGE_STOPS;
+      let col = s[1].c;
+      if (v <= s[0].coord) col = s[0].c;
+      else if (v >= s[s.length - 1].coord) col = s[s.length - 1].c;
+      else {
+        for (let i = 0; i < s.length - 1; i++) {
+          if (v >= s[i].coord && v <= s[i + 1].coord) {
+            const t = (v - s[i].coord) / Math.max(1e-6, s[i + 1].coord - s[i].coord);
+            col = lerpVal(s[i].c, s[i + 1].c, t);
+            break;
+          }
+        }
+      }
+      return `rgba(${Math.round(col[0] * 255)},${Math.round(col[1] * 255)},${Math.round(col[2] * 255)},${(col[3] ?? 1).toFixed(3)})`;
+    }
+
+    function applySignalValues() {
+      const svg = $('svgHost')?.querySelector('svg');
+      if (!svg) return;
+      const kf = state.keyframes || { base: {}, keys: {} };
+      const merged = Object.assign({}, kf.base || {});
+      for (const [k, stops] of Object.entries(kf.keys || {})) {
+        const val = k.endsWith(':phase') ? (state.animPhase[k] ?? 0) : (k in state.values ? state.values[k] : undefined);
+        if (val !== undefined) Object.assign(merged, evalKey(stops, val));
+      }
+      for (const [attrKey, val] of Object.entries(merged)) {
+        const dot = attrKey.lastIndexOf('.');
+        if (dot < 0) continue;
+        const id = attrKey.slice(0, dot);
+        const attr = attrKey.slice(dot + 1);
+        const el = svg.querySelector('#' + CSS.escape(id));
+        if (!el) continue;
+        if (attr === 'text') {
+          const s = typeof val === 'number' ? val.toFixed(2) : String(val);
+          el.textContent = s;
+          if (state.probeValMirrors.has(id)) state.probeValMirrors.get(id).textContent = s;
+        } else if (attr === 'transform' && val && typeof val === 'object') {
+          el.setAttribute('transform', `rotate(${val.rot.toFixed(2)},${val.px.toFixed(2)},${val.py.toFixed(2)})`);
+        } else if ((attr === 'stroke' || attr === 'fill') && Array.isArray(val)) {
+          el.setAttribute(attr, `rgba(${Math.round(val[0] * 255)},${Math.round(val[1] * 255)},${Math.round(val[2] * 255)},${(val[3] ?? 1).toFixed(3)})`);
+        } else {
+          el.setAttribute(attr, String(val));
+        }
+      }
+
+      // Also tint any unprobed nets directly when `v(<netName>)` is in `state.values`
+      const kfKeys = kf.keys || {};
+      (state.schematic?.nets || []).forEach((net) => {
+        const netEl = svg.querySelector(`.schem-net[data-net="${CSS.escape(net.id)}"]`);
+        if (!netEl) return;
+        const vKey = `v(${net.name})`;
+        const hasValue = (vKey in state.values) && !(vKey in kfKeys);
+        const col = hasValue ? voltageColorRgba(state.values[vKey]) : null;
+        netEl.querySelectorAll('.schem-wire').forEach((w) => {
+          w.style.stroke = col || '';
+          w.style.strokeWidth = col ? '2.2' : '';
+        });
+        netEl.querySelectorAll('.schem-junction').forEach((j) => {
+          j.style.fill = col || '';
+        });
+      });
+    }
+
+    let pushTimer = null;
+    async function pushValuesToServer(patch, immediate = false) {
+      const send = async () => {
+        try {
+          const res = await apiPost('/api/values', patch);
+          if (typeof res.values_version === 'number') state.valuesVersion = res.values_version;
+          if (res.values && typeof res.values === 'object') state.values = { ...res.values };
+          if ('caption' in res) state.caption = res.caption || null;
+          if (typeof res.preview_mode === 'boolean') state.previewMode = res.preview_mode;
+        } catch (_) {}
+      };
+      if (immediate) {
+        clearTimeout(pushTimer);
+        await send();
+      } else {
+        clearTimeout(pushTimer);
+        pushTimer = setTimeout(send, 80);
+      }
+    }
+
+    function renderSignalPanel() {
+      const panel = $('signalPanel');
+      if (!panel) return;
+      const kfKeys = Object.keys(state.keyframes?.keys || {}).filter((k) => !k.endsWith(':phase'));
+      const activeExtra = Object.keys(state.values || {}).filter((k) => !kfKeys.includes(k) && !k.endsWith(':phase'));
+      const netKeys = (state.schematic?.nets || [])
+        .map((n) => `v(${n.name})`)
+        .filter((k) => k !== 'v(vdd)' && k !== 'v(gnd)' && k !== 'v(0)');
+      const unprobedNets = netKeys.filter((k) => !kfKeys.includes(k) && !activeExtra.includes(k));
+      const keys = [...kfKeys, ...activeExtra];
+      if (state.previewMode && (keys.length === 0 || state.showAllNetsSignals)) {
+        for (const k of unprobedNets) keys.push(k);
+      }
+
+      const show = state.previewMode || Object.keys(state.values || {}).length > 0;
+      panel.classList.toggle('hidden', !show);
+      if (!show) return;
+
+      panel.innerHTML = '';
+      const hdr = document.createElement('div');
+      hdr.className = 'signal-panel-hdr';
+      hdr.innerHTML = '<span>Signals</span><div class="spacer"></div>';
+      if (unprobedNets.length > 0) {
+        const allBtn = document.createElement('button');
+        allBtn.type = 'button';
+        allBtn.className = 'sm' + (state.showAllNetsSignals ? ' active' : '');
+        allBtn.textContent = state.showAllNetsSignals ? 'All Nets: On' : `+ All Nets (${unprobedNets.length})`;
+        allBtn.addEventListener('click', () => {
+          state.showAllNetsSignals = !state.showAllNetsSignals;
+          renderSignalPanel();
+        });
+        hdr.appendChild(allBtn);
+      }
+      const rstBtn = document.createElement('button');
+      rstBtn.type = 'button';
+      rstBtn.className = 'sm';
+      rstBtn.textContent = 'Reset';
+      rstBtn.addEventListener('click', async () => {
+        state.values = {};
+        applySignalValues();
+        renderSignalPanel();
+        await pushValuesToServer({ reset_values: true }, true);
+      });
+      hdr.appendChild(rstBtn);
+      panel.appendChild(hdr);
+
+      if (keys.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'muted';
+        empty.textContent = 'No signals or nets in this schematic yet.';
+        panel.appendChild(empty);
+        return;
+      }
+
+      const grid = document.createElement('div');
+      grid.className = 'signal-grid';
+      keys.forEach((k) => {
+        const stops = state.keyframes?.keys?.[k];
+        const lo = stops ? stops[0].coord : (k.startsWith('i(') ? -1 : 0);
+        const hi = stops ? stops[stops.length - 1].coord : 1;
+        const isCurrent = k.startsWith('i(');
+        const v0 = (k in state.values) ? state.values[k] : 0;
+
+        const item = document.createElement('div');
+        item.className = 'signal-item';
+
+        const name = document.createElement('span');
+        name.textContent = k;
+
+        const tgl = document.createElement('button');
+        tgl.type = 'button';
+        tgl.className = 'sm signal-toggle ' + (v0 >= 0.5 ? 'hi' : 'lo');
+        tgl.textContent = isCurrent ? '0' : (v0 >= 0.5 ? '1' : '0');
+        tgl.title = isCurrent ? 'Reset current to 0' : 'Toggle 0 / 1';
+
+        const inp = document.createElement('input');
+        inp.type = 'range';
+        inp.min = String(lo);
+        inp.max = String(hi);
+        inp.step = isCurrent ? '0.05' : '0.02';
+        inp.value = String(v0);
+
+        const readout = document.createElement('span');
+        readout.className = 'signal-val';
+        readout.textContent = Number(v0).toFixed(2);
+
+        const syncItemUi = (val) => {
+          readout.textContent = Number(val).toFixed(2);
+          if (!isCurrent) {
+            tgl.textContent = val >= 0.5 ? '1' : '0';
+            tgl.className = 'sm signal-toggle ' + (val >= 0.5 ? 'hi' : 'lo');
+          }
+        };
+
+        tgl.addEventListener('click', () => {
+          const next = isCurrent ? 0 : ((state.values[k] ?? 0) >= 0.5 ? 0 : 1);
+          state.values[k] = next;
+          inp.value = String(next);
+          syncItemUi(next);
+          applySignalValues();
+          pushValuesToServer({ values: { [k]: next } }, true);
+        });
+        inp.addEventListener('input', () => {
+          const next = parseFloat(inp.value);
+          state.values[k] = next;
+          syncItemUi(next);
+          applySignalValues();
+          pushValuesToServer({ values: { [k]: next } }, false);
+        });
+        inp.addEventListener('change', () => {
+          const next = parseFloat(inp.value);
+          state.values[k] = next;
+          pushValuesToServer({ values: { [k]: next } }, true);
+        });
+
+        item.append(name, tgl, inp, readout);
+        grid.appendChild(item);
+      });
+      panel.appendChild(grid);
+    }
+
+    function applyPreviewUi() {
+      document.body.classList.toggle('preview-mode', !!state.previewMode);
+      const btn = $('btnPreviewMode');
+      if (btn) {
+        btn.classList.toggle('active', !!state.previewMode);
+        btn.textContent = state.previewMode ? 'Edit' : 'Preview';
+      }
+      const capEl = $('previewCaption');
+      if (capEl) {
+        if (state.caption) {
+          capEl.textContent = state.caption;
+          capEl.classList.remove('hidden');
+        } else {
+          capEl.classList.add('hidden');
+        }
+      }
+      if (state.previewMode) {
+        setPlacingSpec(null);
+        setWireMode(false);
+        $('fileMenu')?.classList.add('hidden');
+        $('addPalette')?.classList.add('hidden');
+      }
+      const svg = $('svgHost')?.querySelector('svg');
+      if (svg) updateProbeVisibility(svg);
+    }
+
+    function setPreviewMode(on, syncServer = true) {
+      state.previewMode = !!on;
+      applyPreviewUi();
+      renderSignalPanel();
+      applySignalValues();
+      if (syncServer) {
+        pushValuesToServer({ preview_mode: state.previewMode }, true);
+      }
+    }
+
+    $('btnPreviewMode').addEventListener('click', () => setPreviewMode(!state.previewMode, true));
+
+    // Continuous animation loop for signed current `:phase` keys
+    let lastPhaseT = performance.now();
+    function tickSignalPhase(now) {
+      const dt = Math.min(0.05, (now - lastPhaseT) / 1000);
+      lastPhaseT = now;
+      let dirty = false;
+      for (const k of Object.keys(state.keyframes?.keys || {})) {
+        if (k.endsWith(':phase')) {
+          const baseK = k.slice(0, -6);
+          const cur = state.values[baseK] || 0;
+          if (Math.abs(cur) > 0.01) {
+            let ph = ((state.animPhase[k] || 0) + cur * dt * 2.0) % 1.0;
+            if (ph < -1.0) ph += 2.0;
+            if (ph > 1.0) ph -= 2.0;
+            state.animPhase[k] = ph;
+            dirty = true;
+          }
+        }
+      }
+      if (dirty) applySignalValues();
+      requestAnimationFrame(tickSignalPhase);
+    }
+    requestAnimationFrame(tickSignalPhase);
+
+    // In-page note dialog (window.prompt is blocked in embedded browsers).
+    let noteResolve = null;
+    function closeNoteModal(value) {
+      $('noteModal').classList.add('hidden');
+      const r = noteResolve;
+      noteResolve = null;
+      if (r) r(value);
+    }
+    function askNote(title) {
+      if (noteResolve) closeNoteModal(null);
+      $('noteTitle').textContent = title;
+      $('noteText').value = '';
+      $('noteModal').classList.remove('hidden');
+      setTimeout(() => $('noteText').focus(), 0);
+      return new Promise((resolve) => { noteResolve = resolve; });
+    }
+    $('btnNoteSave').addEventListener('click', () => closeNoteModal($('noteText').value));
+    $('btnNoteCancel').addEventListener('click', () => closeNoteModal(null));
+    $('noteModal').addEventListener('pointerdown', (ev) => { if (ev.target === $('noteModal')) closeNoteModal(null); });
+    $('noteText').addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) {
+        ev.preventDefault();
+        closeNoteModal($('noteText').value);
+      }
+    });
 
     function updateLiveUi() {
       $('btnNote').classList.toggle('hidden', !state.live);

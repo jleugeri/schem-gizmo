@@ -118,7 +118,7 @@ pub fn shift_subtree(schem: &mut Schematic, m: &str, dx: i32, dy: i32) {
 
 /// Rectangle `[x0, y0, x1, y1]` a part covers (frames for expanded modules, the pin point for
 /// markers).
-fn rect_of(c: &Component) -> [i32; 4] {
+pub fn rect_of(c: &Component) -> [i32; 4] {
     if let Some(f) = c.nest.frame.filter(|_| c.nest.expanded) {
         return f;
     }
@@ -1206,7 +1206,7 @@ fn split_supply_net(
     schem.nets[ni].pins = outs;
     schem.nets[ni].cuts.clear();
     let id = unique_net_id(schem, &format!("{}_in", net.id));
-    let mut inner = net.clone();
+    let mut inner = net;
     inner.id = id;
     inner.pins = ins;
     inner.cuts.clear();
@@ -1575,6 +1575,8 @@ mod autoplace_tests {
 
 #[cfg(test)]
 mod align_tests {
+    use crate::ir::PortSide;
+
     fn inv(id: &str) -> String {
         format!(
             r#"{{"id":"{id}","kind":"module","expanded":true,"contents":{{"components":[
@@ -1587,6 +1589,47 @@ mod align_tests {
                       {{"name":"vdd","pins":["VDD.p","Mp.s"]}},
                       {{"name":"gnd","pins":["GND.p","Mn.s"]}}]}}}}"#
         )
+    }
+
+    #[test]
+    fn setting_a_port_side_moves_only_that_port() {
+        let spec = format!(
+            r#"{{"components":[{{"id":"IN","kind":"port","dir":"input"}},
+                {{"id":"OUT","kind":"port","dir":"output"}},{},{}],
+              "nets":[{{"name":"in","pins":["IN.p","U1.a"]}},{{"name":"mid","pins":["U1.y","U2.a"]}},
+                      {{"name":"out","pins":["U2.y","OUT.p"]}}]}}"#,
+            inv("U1"),
+            inv("U2")
+        );
+        let mut s =
+            crate::api::build_schematic_from_spec(&serde_json::from_str(&spec).unwrap()).unwrap();
+        let before: Vec<(String, i32, i32)> = s
+            .components
+            .iter()
+            .map(|c| (c.id.clone(), c.gx, c.gy))
+            .collect();
+        crate::api::apply_mutation(
+            &mut s,
+            crate::api::MutationOp::SetPortSide {
+                id: "IN".into(),
+                side: PortSide::Top,
+            },
+        );
+        for (id, x, y) in before.iter().filter(|(id, _, _)| id != "IN") {
+            let c = s.component(id).unwrap();
+            assert_eq!((c.gx, c.gy), (*x, *y), "{id} moved");
+        }
+        let f = s.component("U1").unwrap().nest.frame.unwrap();
+        let p = s.component("IN").unwrap();
+        assert_eq!(p.port_side, PortSide::Top);
+        assert!(
+            p.gy < f[1] && p.nest.parent.is_none(),
+            "IN at {},{}",
+            p.gx,
+            p.gy
+        );
+        let issues = crate::lint::check_layout(&s, &crate::router::route_schematic(&s));
+        assert!(issues.iter().all(|i| i.severity != "error"), "{issues:?}");
     }
 
     #[test]

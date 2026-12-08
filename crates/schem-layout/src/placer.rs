@@ -195,6 +195,132 @@ pub fn localize_supplies(schem: &mut Schematic, only: &BTreeSet<String>) {
     }
 }
 
+/// Put port `id` on `side` of the drawing without touching anything else: it keeps its position
+/// along that side (clamped to the drawing, at least two cells from other ports there), sits in
+/// the same row/column as ports already on that side (else two cells outside the outermost part
+/// or frame), then slides so its wire runs straight if it can. `Free` only clears the side.
+pub fn move_port_to_side(schem: &mut Schematic, id: &str, side: PortSide) {
+    let Some(port) = schem.component(id).cloned() else {
+        return;
+    };
+    if !port.kind.is_port() {
+        return;
+    }
+    if side == PortSide::Free || crate::hier::is_boundary_port(&port) {
+        if let Some(c) = schem.component_mut(id) {
+            c.port_side = side;
+        }
+        return;
+    }
+    // Extent of the drawing at the port's level (frames count as one block).
+    let mut bb = [i32::MAX, i32::MAX, i32::MIN, i32::MIN];
+    for c in &schem.components {
+        if c.id == id || c.kind.is_port() || c.nest.parent != port.nest.parent {
+            continue;
+        }
+        let r = crate::hier::rect_of(c);
+        if r[2] <= r[0] && r[3] <= r[1] {
+            continue;
+        }
+        bb = [
+            bb[0].min(r[0]),
+            bb[1].min(r[1]),
+            bb[2].max(r[2]),
+            bb[3].max(r[3]),
+        ];
+    }
+    if bb[0] == i32::MAX {
+        if let Some(c) = schem.component_mut(id) {
+            c.port_side = side;
+        }
+        return;
+    }
+    let horizontal_edge = matches!(side, PortSide::Top | PortSide::Bottom);
+    // Ports already on that side fix the edge row/column and the taken slots.
+    let others: Vec<(i32, i32)> = schem
+        .components
+        .iter()
+        .filter(|c| {
+            c.id != id
+                && c.kind.is_port()
+                && c.port_side == side
+                && c.nest.parent == port.nest.parent
+        })
+        .map(|c| {
+            if horizontal_edge {
+                (c.gy, c.gx)
+            } else {
+                (c.gx, c.gy)
+            }
+        })
+        .collect();
+    let edge = match side {
+        PortSide::Left => others
+            .iter()
+            .map(|o| o.0)
+            .min()
+            .unwrap_or(bb[0] - 2)
+            .min(bb[0] - 2),
+        PortSide::Right => others
+            .iter()
+            .map(|o| o.0)
+            .max()
+            .unwrap_or(bb[2] + 2)
+            .max(bb[2] + 2),
+        PortSide::Top => others
+            .iter()
+            .map(|o| o.0)
+            .min()
+            .unwrap_or(bb[1] - 2)
+            .min(bb[1] - 2),
+        _ => others
+            .iter()
+            .map(|o| o.0)
+            .max()
+            .unwrap_or(bb[3] + 2)
+            .max(bb[3] + 2),
+    };
+    // Allow the band just outside the drawing too, where corner ports usually sit.
+    let (lo, hi) = if horizontal_edge {
+        (bb[0] - 3, bb[2] + 3)
+    } else {
+        (bb[1] - 3, bb[3] + 3)
+    };
+    let mut along = if horizontal_edge { port.gx } else { port.gy }.clamp(lo, hi);
+    for step in 0..(hi - lo + 4) {
+        // Search outward: along, along+1, along-1, …
+        let cand = along
+            + if step % 2 == 0 {
+                step / 2
+            } else {
+                -(step / 2 + 1)
+            };
+        if others.iter().all(|o| (o.1 - cand).abs() >= 2) {
+            along = cand;
+            break;
+        }
+    }
+    if let Some(c) = schem.component_mut(id) {
+        c.port_side = side;
+        // The label follows to its default spot for the new side (outside the symbol).
+        c.label_offset = None;
+        if horizontal_edge {
+            c.gx = along;
+            c.gy = edge;
+        } else {
+            c.gx = edge;
+            c.gy = along;
+        }
+    }
+    let held: BTreeSet<String> = schem
+        .components
+        .iter()
+        .filter(|c| c.id != id)
+        .map(|c| c.id.clone())
+        .collect();
+    straighten_ports(schem, &held);
+}
+
 /// Snap local `VDD`/`GND` symbols directly above/below their attached device pin
 /// (and align horizontally on shared top/bottom rows when `options.align_local_supplies` is true),
 /// and snap boundary-assigned ports (`Top`/`Right`/`Bottom`/`Left`) onto the perimeter.

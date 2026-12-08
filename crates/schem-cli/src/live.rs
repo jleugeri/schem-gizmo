@@ -2,7 +2,8 @@
 //! same circuit and undo history. A version counter lets the editor notice outside changes, and
 //! review notes let the user point at things in the editor for the MCP client to read.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 use schem_layout::{Schematic, SessionHistory};
@@ -29,6 +30,11 @@ pub struct LiveSession {
     version: AtomicU64,
     notes: Mutex<Vec<ReviewNote>>,
     next_note: AtomicU64,
+    /// Shared signal/probe values (`v(x)`, `state(Mn:switch)`, ...) synced with the editor.
+    values: Mutex<BTreeMap<String, f32>>,
+    values_version: AtomicU64,
+    preview_mode: AtomicBool,
+    caption: Mutex<Option<String>>,
     /// Port of the editor hosted by this process, once started.
     pub editor_port: Mutex<Option<u16>>,
 }
@@ -46,6 +52,10 @@ impl LiveSession {
             version: AtomicU64::new(0),
             notes: Mutex::new(Vec::new()),
             next_note: AtomicU64::new(1),
+            values: Mutex::new(BTreeMap::new()),
+            values_version: AtomicU64::new(0),
+            preview_mode: AtomicBool::new(false),
+            caption: Mutex::new(None),
             editor_port: Mutex::new(None),
         }
     }
@@ -135,5 +145,52 @@ impl LiveSession {
         drop(notes);
         self.bump();
         true
+    }
+
+    pub fn values(&self) -> BTreeMap<String, f32> {
+        self.values
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    pub fn values_version(&self) -> u64 {
+        self.values_version.load(Ordering::SeqCst)
+    }
+
+    fn bump_values(&self) -> u64 {
+        self.values_version.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    pub fn set_values(&self, vals: BTreeMap<String, f32>, reset: bool) -> u64 {
+        let mut cur = self.values.lock().unwrap_or_else(|e| e.into_inner());
+        if reset {
+            cur.clear();
+        }
+        cur.extend(vals);
+        drop(cur);
+        self.bump_values()
+    }
+
+    pub fn preview_mode(&self) -> bool {
+        self.preview_mode.load(Ordering::SeqCst)
+    }
+
+    pub fn set_preview_mode(&self, on: bool) -> u64 {
+        self.preview_mode.store(on, Ordering::SeqCst);
+        self.bump_values()
+    }
+
+    pub fn caption(&self) -> Option<String> {
+        self.caption
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    pub fn set_caption(&self, cap: Option<String>) -> u64 {
+        let clean = cap.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+        *self.caption.lock().unwrap_or_else(|e| e.into_inner()) = clean;
+        self.bump_values()
     }
 }

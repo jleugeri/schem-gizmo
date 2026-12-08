@@ -640,6 +640,8 @@ mod parity_tests {
                 ("POST", "/api/redo") => Some("redo"),
                 ("POST", "/api/save") => Some("export_gizmo"),
                 ("GET", "/api/live") => None,
+                ("GET", "/api/values") => Some("get_values"),
+                ("POST", "/api/values") => Some("set_values"),
                 ("GET", "/api/notes") => Some("get_notes"),
                 ("POST", "/api/notes") => None,
                 ("POST", "/api/notes/resolve") => Some("resolve_note"),
@@ -802,6 +804,30 @@ mod parity_tests {
                 .unwrap()
                 .contains("<svg")
         );
+
+        // set_values + get_values share live session with browser editor
+        let v_before = s.live.values_version();
+        let sv = call(
+            &mut s,
+            &root,
+            "set_values",
+            json!({
+                "values": { "v(x)": 1.0, "v(y)": 0.0, "v(bogus)": 0.5 },
+                "preview": true,
+                "caption": "Step 1: x high"
+            }),
+        );
+        assert!(s.live.values_version() > v_before);
+        assert_eq!(sv["structuredContent"]["preview_mode"], true);
+        assert_eq!(sv["structuredContent"]["caption"], "Step 1: x high");
+        assert_eq!(sv["structuredContent"]["unknown_keys"], json!(["v(bogus)"]));
+        // Simulate user toggling a slider in the browser
+        s.live
+            .set_values([("v(y)".to_string(), 1.0)].into_iter().collect(), false);
+        let gv = call(&mut s, &root, "get_values", json!({}));
+        assert_eq!(gv["structuredContent"]["values"]["v(x)"], 1.0);
+        assert_eq!(gv["structuredContent"]["values"]["v(y)"], 1.0);
+        assert_eq!(gv["structuredContent"]["preview_mode"], true);
 
         // export_gizmo into a chosen folder
         let exported = call(&mut s, &root, "export_gizmo", json!({ "dir": "gizmos" }));

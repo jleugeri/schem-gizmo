@@ -17,8 +17,9 @@ pub mod xschem;
 
 pub use api::{
     CompactCircuitSpec, CompactCompSpec, CompactNetSpec, CompactProbeSpec, ModulePinsSpec,
-    MutationOp, SessionHistory, apply_mutation, build_render_payload, build_schematic_from_spec,
-    list_symbols_json, render_inline_widget_html,
+    MutationOp, SessionHistory, apply_mutation, build_render_payload,
+    build_render_payload_from_routed, build_schematic_from_spec, list_symbols_json,
+    render_inline_widget_html,
 };
 pub use grid::{PixelOccupancyGrid, is_footprint_free, nearest_legal_pos};
 pub use ir::{
@@ -1136,7 +1137,7 @@ C1 load 0 10f
             &mut schem,
             MutationOp::ConnectPinToNet {
                 pin: PinRef::new("B1", "in"),
-                net_id: gate_net_id.clone(),
+                net_id: gate_net_id,
             },
         );
         apply_mutation(
