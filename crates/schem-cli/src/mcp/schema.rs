@@ -22,10 +22,10 @@ pub const MCP_TOOL_NAMES: &[&str] = &[
     "open_editor",
     "get_values",
     "set_values",
-    "get_notes",
-    "resolve_note",
-    "add_note",
-    "clear_notes",
+    "get_annotations",
+    "resolve_annotation",
+    "add_annotation",
+    "clear_annotations",
 ];
 
 fn values_schema() -> JsonValue {
@@ -240,34 +240,35 @@ pub fn mcp_tools_list() -> Vec<JsonValue> {
             }
         }),
         json!({
-            "name": "get_notes",
-            "description": "Review notes the user left in the editor (Note tool): id, grid point, element under the click, text. Unresolved only unless include_resolved.",
+            "name": "get_annotations",
+            "description": "Annotations on the circuit: review notes the user left in the editor (Annotate tool) and your own. Each has id, kind, grid point, element under the click, text, visible / active. Unresolved only unless include_resolved.",
             "inputSchema": { "type": "object", "properties": {
                 "include_resolved": { "type": "boolean" }
             } }
         }),
         json!({
-            "name": "resolve_note",
-            "description": "Mark a review note as handled, with an optional short reply shown to the user in the editor.",
+            "name": "resolve_annotation",
+            "description": "Mark an annotation (e.g. a user review note) as handled, with an optional short reply shown to the user in the editor.",
             "inputSchema": { "type": "object", "properties": {
                 "id": { "type": "integer" }, "reply": { "type": "string" }
             }, "required": ["id"] }
         }),
         json!({
-            "name": "add_note",
-            "description": "Pin a note to the circuit (saved with it, part of undo history and of exported gizmos). An active note shows a pulsing marker and its text bubble; an inactive one a small \"?!\" marker. Each note has two keyframe keys: `note(<id>)` (0 hidden, 1 shown) and `note(<id>):active` (0 closed, 1 open), so set_values or gizmo stepper steps can make notes appear and open them as an explanation proceeds. Place it at a grid point (gx, gy) or on a component / net (`target`: component id, or net key such as F or FULL/HALF/Fb). Remove with clear_notes or resolve_note. Pass `id` to move an existing note, change its text or default `visible` / `active` state.",
+            "name": "add_annotation",
+            "description": "Pin an annotation to the circuit (saved with it, part of undo history, exported as overlay data in the gizmo keyframes). Kind `note` (default): an active note shows a pulsing marker and its text bubble, an inactive one a small \"?!\" marker. Text may use inline $...$ TeX. Keyframe keys: `ann(<id>)` (0 hidden, 1 shown) and, for notes, `ann(<id>):active` (0 closed, 1 open), so set_values or gizmo stepper steps can make annotations appear and open them as an explanation proceeds. Place it at a grid point (gx, gy) or on a component / net (`target`: component id, or net key such as F or FULL/HALF/Fb). Remove with clear_annotations or resolve_annotation. Pass `id` to move an existing annotation, change its text or default `visible` / `active` state.",
             "inputSchema": { "type": "object", "properties": {
-                "id": { "type": "integer", "description": "Existing note to move / edit instead of adding one." },
-                "visible": { "type": "boolean", "description": "Default visibility (default true). Signal `note(<id>)` = 0/1 overrides it, so a note can appear only in some steps." },
-                "active": { "type": "boolean", "description": "Default open state: bubble + pulsing marker (new annotations default to true), else a small \"?!\" marker. Signal `note(<id>):active` = 0/1 overrides it." },
+                "id": { "type": "integer", "description": "Existing annotation to move / edit instead of adding one." },
+                "kind": { "type": "string", "enum": ["note", "label"], "description": "Overlay kind (default note). A label is plain TeX/text at the point." },
+                "visible": { "type": "boolean", "description": "Default visibility (default true). Signal `ann(<id>)` = 0/1 overrides it, so an annotation can appear only in some steps." },
+                "active": { "type": "boolean", "description": "Default open state: bubble + pulsing marker (new annotations default to true), else a small \"?!\" marker. Signal `ann(<id>):active` = 0/1 overrides it." },
                 "text": { "type": "string" },
                 "target": { "type": "string", "description": "Component id or net key to attach to (sets the position when gx/gy are omitted)." },
                 "gx": { "type": "integer" }, "gy": { "type": "integer" }
             } }
         }),
         json!({
-            "name": "clear_notes",
-            "description": "Delete notes: one by `id`, or by author \"claude\" (default: your annotations), \"user\", or \"all\".",
+            "name": "clear_annotations",
+            "description": "Delete annotations: one by `id`, or by author \"claude\" (default: your annotations), \"user\", or \"all\".",
             "inputSchema": { "type": "object", "properties": {
                 "id": { "type": "integer" },
                 "author": { "type": "string", "enum": ["claude", "user", "all"] }

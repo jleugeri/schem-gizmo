@@ -502,7 +502,7 @@ pub fn import_spice(text: &str, slug: &str, name: &str) -> Result<Schematic, Str
         components,
         nets,
         probes: Vec::new(),
-        notes: Vec::new(),
+        annotations: Vec::new(),
         options: RenderOptions::default(),
     };
     auto_place(&mut schem);
@@ -599,7 +599,7 @@ fn subckt_defs(schem: &Schematic, out: &mut String, seen: &mut std::collections:
             components: sub.components.clone(),
             nets: sub.nets.clone(),
             probes: Vec::new(),
-            notes: Vec::new(),
+            annotations: Vec::new(),
             options: schem.options.clone(),
         };
         // Nets on a boundary port are named after the module pin.

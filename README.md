@@ -49,7 +49,7 @@ Open `http://127.0.0.1:8001/schem-editor.html?mode=wasm` (the `?mode=wasm` flag 
 | :--- | :--- | :--- |
 | Placement, routing, auto-place, undo/redo, Pure Preview | Yes | Yes (in-memory `SchemSession`) |
 | Open / Save | Reads & writes repo files on disk | `File ▾ → Open Local Schematic (.json)…` / browser downloads + `localStorage` draft |
-| MCP live sync & notes (`schem mcp`) | Yes | Not available (browser-only) |
+| MCP live sync & annotations (`schem mcp`) | Yes | Not available (browser-only) |
 
 To animate or publish your schematic (sliders via `keyframe-inspector`, protocol state machines via `fsm`, or SPICE waveform playback via `trace-player`), click **Open in Studio →** in the topbar. It transfers `{ slug, svg, keyframes }` directly to [Gizmo Studio](https://jleugeri.github.io/gizmos/studio.html) over `postMessage` (pass `?studio=http://127.0.0.1:8000/studio.html` to target a local Studio instance). For a plain static diagram, use `File ▾ → Save Schematic & Export SVG` or `schem render`.
 
@@ -96,7 +96,8 @@ Stdio JSON-RPC 2.0 server. One schematic session per server; results are compact
 | `get_labels` | Every placed label with centre and half-size in grid units and its px offset. |
 | `open_editor` | Host the browser editor on this MCP session (default port 4177): both sides share one circuit, signal values, preview mode, and undo history live. Pass `preview: true` for Pure Preview mode. |
 | `get_values` / `set_values` | Read or update live signal levels (`v(net)`, `state(...)`, `i(...)`), `preview`, and walkthrough `caption` in the open editor without sending SVG/HTML payloads. |
-| `get_notes` / `resolve_note` | Notes the user dropped with the editor's Note tool (N), and replying to them. |
+| `get_annotations` / `resolve_annotation` | Review notes the user dropped with the editor's Annotate tool (N), and replying to them. |
+| `add_annotation` / `clear_annotations` | Pin notes / labels to the circuit (inline `$...$` TeX). Exported as overlay data in the gizmo keyframes, keyed `ann(<id>)` and `ann(<id>):active`, so steps can show and open them (gizmos `docs/annotations.md`). |
 | `render_png` | PNG returned as an image (and written to `path`, default `renders/<slug>.png`); `values` bake key values (e.g. `{"v(F)":1}`) into the picture. |
 | `render_svg` | Same, as SVG file (`inline: true` to return the text). |
 | `export_gizmo` | Write `.svg` + `.keyframes.json` (when probes exist, optional `dir`). |

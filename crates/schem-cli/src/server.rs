@@ -21,6 +21,7 @@ use crate::live::LiveSession;
 
 const EMBEDDED_EDITOR_HTML: &str = include_str!("../../../web/schem-editor.html");
 const EMBEDDED_KEYFRAME_RUNTIME_JS: &str = include_str!("../../../web/keyframe-runtime.js");
+const EMBEDDED_ANNOTATION_LAYER_JS: &str = include_str!("../../../web/annotation-layer.js");
 const EMBEDDED_EDITOR_CSS: &str = include_str!("../../../web/editor/editor.css");
 const EMBEDDED_APP_JS: &str = include_str!("../../../web/editor/app.js");
 const EMBEDDED_CANVAS_JS: &str = include_str!("../../../web/editor/canvas.js");
@@ -45,12 +46,12 @@ pub const HTTP_API_ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/live"),
     ("GET", "/api/values"),
     ("POST", "/api/values"),
-    ("GET", "/api/notes"),
-    ("POST", "/api/notes"),
-    ("POST", "/api/notes/resolve"),
-    ("POST", "/api/notes/clear"),
-    ("POST", "/api/notes/delete"),
-    ("POST", "/api/notes/move"),
+    ("GET", "/api/annotations"),
+    ("POST", "/api/annotations"),
+    ("POST", "/api/annotations/resolve"),
+    ("POST", "/api/annotations/clear"),
+    ("POST", "/api/annotations/delete"),
+    ("POST", "/api/annotations/move"),
 ];
 
 pub fn run_editor_server(root: PathBuf, port: u16) -> Result<(), String> {
@@ -336,7 +337,9 @@ struct SaveReq {
 }
 
 #[derive(Deserialize)]
-struct NoteReq {
+struct AnnotationReq {
+    #[serde(default)]
+    kind: Option<String>,
     gx: i32,
     gy: i32,
     #[serde(default)]
@@ -351,7 +354,7 @@ struct NoteReq {
 }
 
 #[derive(Deserialize)]
-struct ClearNotesReq {
+struct ClearAnnotationsReq {
     #[serde(default)]
     author: Option<String>,
 }
@@ -416,6 +419,13 @@ fn handle_connection(
             "OK",
             "application/javascript; charset=utf-8",
             EMBEDDED_KEYFRAME_RUNTIME_JS.as_bytes(),
+        ),
+        ("GET", "/annotation-layer.js") => write_response(
+            &mut stream,
+            200,
+            "OK",
+            "application/javascript; charset=utf-8",
+            EMBEDDED_ANNOTATION_LAYER_JS.as_bytes(),
         ),
         ("GET", "/editor/editor.css") => write_response(
             &mut stream,
@@ -722,13 +732,13 @@ fn handle_connection(
             }
             send_json(&mut stream, 200, &values_status_json(live))
         }
-        ("GET", "/api/notes") => send_json(
+        ("GET", "/api/annotations") => send_json(
             &mut stream,
             200,
-            &serde_json::json!({ "notes": live.notes(true) }),
+            &serde_json::json!({ "annotations": live.annotations(true) }),
         ),
-        ("POST", "/api/notes") => {
-            let body: NoteReq = match serde_json::from_slice(&req.body) {
+        ("POST", "/api/annotations") => {
+            let body: AnnotationReq = match serde_json::from_slice(&req.body) {
                 Ok(b) => b,
                 Err(e) => return send_error(&mut stream, 400, &format!("Invalid JSON: {e}")),
             };
@@ -738,8 +748,9 @@ fn handle_connection(
             let author = body.author.as_deref().unwrap_or("user");
             let active = body.active.unwrap_or(author == "claude");
             let visible = body.visible.unwrap_or(true);
-            match live.add_note(crate::live::ReviewNote {
+            match live.add_annotation(crate::live::Annotation {
                 id: 0,
+                kind: body.kind.unwrap_or_else(|| "note".into()),
                 gx: body.gx,
                 gy: body.gy,
                 text: body.text,
@@ -750,11 +761,13 @@ fn handle_connection(
                 resolved: false,
                 reply: None,
             }) {
-                Some(note) => send_json(&mut stream, 200, &serde_json::json!({ "note": note })),
+                Some(note) => {
+                    send_json(&mut stream, 200, &serde_json::json!({ "annotation": note }))
+                }
                 None => send_error(&mut stream, 409, "No circuit loaded"),
             }
         }
-        ("POST", "/api/notes/move") => {
+        ("POST", "/api/annotations/move") => {
             let v: JsonValue = serde_json::from_slice(&req.body).unwrap_or(JsonValue::Null);
             let Some(id) = v.get("id").and_then(|i| i.as_u64()) else {
                 return send_error(&mut stream, 400, "Missing `id`");
@@ -762,35 +775,36 @@ fn handle_connection(
             let gi = |k: &str| v.get(k).and_then(|x| x.as_i64()).map(|x| x as i32);
             let text = v.get("text").and_then(|t| t.as_str()).map(String::from);
             let gb = |k: &str| v.get(k).and_then(|a| a.as_bool());
-            match live.update_note(id, gi("gx"), gi("gy"), text, gb("visible"), gb("active")) {
-                Some(n) => send_json(&mut stream, 200, &serde_json::json!({ "note": n })),
+            match live.update_annotation(id, gi("gx"), gi("gy"), text, gb("visible"), gb("active"))
+            {
+                Some(n) => send_json(&mut stream, 200, &serde_json::json!({ "annotation": n })),
                 None => send_error(&mut stream, 404, &format!("No note {id}")),
             }
         }
-        ("POST", "/api/notes/delete") => {
+        ("POST", "/api/annotations/delete") => {
             let id = serde_json::from_slice::<JsonValue>(&req.body)
                 .ok()
                 .and_then(|v| v.get("id").and_then(|i| i.as_u64()));
             match id {
-                Some(id) if live.delete_note(id) => {
+                Some(id) if live.delete_annotation(id) => {
                     send_json(&mut stream, 200, &serde_json::json!({ "deleted": id }))
                 }
                 Some(id) => send_error(&mut stream, 404, &format!("No note {id}")),
                 None => send_error(&mut stream, 400, "Missing `id`"),
             }
         }
-        ("POST", "/api/notes/clear") => {
-            let body: ClearNotesReq =
-                serde_json::from_slice(&req.body).unwrap_or(ClearNotesReq { author: None });
-            let n = live.clear_notes(body.author.as_deref());
+        ("POST", "/api/annotations/clear") => {
+            let body: ClearAnnotationsReq =
+                serde_json::from_slice(&req.body).unwrap_or(ClearAnnotationsReq { author: None });
+            let n = live.clear_annotations(body.author.as_deref());
             send_json(&mut stream, 200, &serde_json::json!({ "removed": n }))
         }
-        ("POST", "/api/notes/resolve") => {
+        ("POST", "/api/annotations/resolve") => {
             let body: ResolveReq = match serde_json::from_slice(&req.body) {
                 Ok(b) => b,
                 Err(e) => return send_error(&mut stream, 400, &format!("Invalid JSON: {e}")),
             };
-            if !live.resolve_note(body.id, body.reply) {
+            if !live.resolve_annotation(body.id, body.reply) {
                 return send_error(&mut stream, 404, "No such note");
             }
             send_json(&mut stream, 200, &serde_json::json!({ "ok": true }))

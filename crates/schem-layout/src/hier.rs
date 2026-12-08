@@ -416,7 +416,7 @@ pub fn autoplace_module(schem: &mut Schematic, id: &str) -> bool {
         components: sub.components,
         nets: sub.nets,
         probes: Vec::new(),
-        notes: Vec::new(),
+        annotations: Vec::new(),
         options: schem.options.clone(),
     };
     for c in inner.components.iter_mut() {

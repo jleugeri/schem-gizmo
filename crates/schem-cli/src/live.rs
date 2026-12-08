@@ -8,8 +8,8 @@ use std::sync::{Mutex, MutexGuard};
 
 use schem_layout::{Schematic, SessionHistory};
 
-/// Notes live in the circuit itself (see [`schem_layout::Note`]).
-pub type ReviewNote = schem_layout::Note;
+/// Annotations live in the circuit itself.
+pub use schem_layout::Annotation;
 
 pub struct LiveSession {
     history: Mutex<SessionHistory>,
@@ -93,11 +93,11 @@ impl LiveSession {
     }
 
     /// Apply `f` to the notes of the current circuit as one undo step.
-    fn edit_notes<R>(&self, f: impl FnOnce(&mut Schematic) -> Option<R>) -> Option<R> {
+    fn edit_annotations<R>(&self, f: impl FnOnce(&mut Schematic) -> Option<R>) -> Option<R> {
         let before = self.current()?;
         let mut after = before.clone();
         let r = f(&mut after)?;
-        if after.notes != before.notes {
+        if after.annotations != before.annotations {
             self.commit(before, after);
         }
         Some(r)
@@ -105,20 +105,20 @@ impl LiveSession {
 
     /// Pin a new note to the current circuit (its `id` is assigned here); `None` when no
     /// circuit is loaded.
-    pub fn add_note(&self, mut note: ReviewNote) -> Option<ReviewNote> {
-        self.edit_notes(|s| {
-            note.id = s.next_note_id();
+    pub fn add_annotation(&self, mut note: Annotation) -> Option<Annotation> {
+        self.edit_annotations(|s| {
+            note.id = s.next_annotation_id();
             if note.author != "claude" {
                 note.author = "user".into();
             }
-            s.notes.push(note.clone());
+            s.annotations.push(note.clone());
             Some(note)
         })
     }
 
-    pub fn notes(&self, include_resolved: bool) -> Vec<ReviewNote> {
+    pub fn annotations(&self, include_resolved: bool) -> Vec<Annotation> {
         self.current()
-            .map(|s| s.notes)
+            .map(|s| s.annotations)
             .unwrap_or_default()
             .into_iter()
             .filter(|n| include_resolved || !n.resolved)
@@ -126,7 +126,7 @@ impl LiveSession {
     }
 
     /// Move a note, replace its text and/or set its default visibility / open state.
-    pub fn update_note(
+    pub fn update_annotation(
         &self,
         id: u64,
         gx: Option<i32>,
@@ -134,9 +134,9 @@ impl LiveSession {
         text: Option<String>,
         visible: Option<bool>,
         active: Option<bool>,
-    ) -> Option<ReviewNote> {
-        self.edit_notes(|s| {
-            let n = s.note_mut(id)?;
+    ) -> Option<Annotation> {
+        self.edit_annotations(|s| {
+            let n = s.annotation_mut(id)?;
             if let Some(x) = gx {
                 n.gx = x;
             }
@@ -157,28 +157,29 @@ impl LiveSession {
     }
 
     /// Delete one note.
-    pub fn delete_note(&self, id: u64) -> bool {
-        self.edit_notes(|s| {
-            let before = s.notes.len();
-            s.notes.retain(|n| n.id != id);
-            (s.notes.len() != before).then_some(())
+    pub fn delete_annotation(&self, id: u64) -> bool {
+        self.edit_annotations(|s| {
+            let before = s.annotations.len();
+            s.annotations.retain(|n| n.id != id);
+            (s.annotations.len() != before).then_some(())
         })
         .is_some()
     }
 
     /// Delete notes by `author` ("claude" / "user"), or all of them when `None`. Returns the count.
-    pub fn clear_notes(&self, author: Option<&str>) -> usize {
-        self.edit_notes(|s| {
-            let before = s.notes.len();
-            s.notes.retain(|n| author.is_some_and(|a| n.author != a));
-            Some(before - s.notes.len())
+    pub fn clear_annotations(&self, author: Option<&str>) -> usize {
+        self.edit_annotations(|s| {
+            let before = s.annotations.len();
+            s.annotations
+                .retain(|n| author.is_some_and(|a| n.author != a));
+            Some(before - s.annotations.len())
         })
         .unwrap_or(0)
     }
 
-    pub fn resolve_note(&self, id: u64, reply: Option<String>) -> bool {
-        self.edit_notes(|s| {
-            let n = s.note_mut(id)?;
+    pub fn resolve_annotation(&self, id: u64, reply: Option<String>) -> bool {
+        self.edit_annotations(|s| {
+            let n = s.annotation_mut(id)?;
             n.resolved = true;
             n.reply = reply;
             Some(())

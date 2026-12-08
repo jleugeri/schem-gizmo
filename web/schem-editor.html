@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="katex/katex.min.css">
   <script defer src="katex/katex.min.js"></script>
   <script src="keyframe-runtime.js"></script>
+  <script src="annotation-layer.js"></script>
   <link rel="stylesheet" href="editor/editor.css">
 </head>
 <body>
@@ -62,7 +63,7 @@
       <div class="spacer"></div>
       <button type="button" id="btnOpenStudio" title="Send exported SVG + keyframes to Gizmo Studio">Open in Studio →</button>
       <button type="button" id="btnPreviewMode" title="Pure preview mode (P): clean view with live signal controls">Preview</button>
-      <button type="button" id="btnNote" class="hidden" title="Note tool (N): click a spot to leave a note for Claude">Note</button>
+      <button type="button" id="btnNote" class="hidden" title="Annotate (N): click a spot to pin a note (for Claude, or as an explanation)">Annotate</button>
       <span id="liveBadge" class="badge ok hidden" title="Shared with the MCP session: changes from Claude appear here">live</span>
       <span id="issuesBadge" class="badge ok edit-only" title="Layout issues (click to list)" style="cursor:pointer">no issues</span>
       <span id="routeBadge" class="badge ok edit-only">0 crossings</span>

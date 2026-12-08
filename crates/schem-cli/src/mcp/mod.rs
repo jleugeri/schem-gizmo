@@ -305,7 +305,7 @@ fn circuit_summary(action: &str, schem: &Schematic, session: &McpSession) -> Jso
         "keys": keys,
         "current_values": session.live.values(),
         "history": session.live.history().status_json(),
-        "open_notes": session.live.notes(false).len(),
+        "open_annotations": session.live.annotations(false).len(),
         "server": server_info(),
     })
 }

@@ -261,7 +261,7 @@ pub fn build_schematic_from_spec(spec: &CompactCircuitSpec) -> Result<Schematic,
         components,
         nets,
         probes: Vec::new(),
-        notes: Vec::new(),
+        annotations: Vec::new(),
         options: RenderOptions {
             crossing_style: if spec.hops {
                 CrossingStyle::Hop

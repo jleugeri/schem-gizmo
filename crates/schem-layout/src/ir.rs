@@ -633,17 +633,20 @@ pub struct Schematic {
     pub probes: Vec<Probe>,
     #[serde(default)]
     pub options: RenderOptions,
-    /// Notes pinned to the drawing: review notes from the user and explanatory annotations.
-    /// Each has two keyframe keys: `note(<id>)` shows / hides it, `note(<id>):active` opens its
-    /// bubble (1) or leaves a "?!" marker (0).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub notes: Vec<Note>,
+    /// Annotations pinned to the drawing (notes for now: review notes from the user and
+    /// explanations from Claude). Exported as overlay data in the keyframes; each has the keys
+    /// `ann(<id>)` (visible) and, for notes, `ann(<id>):active` (bubble open).
+    #[serde(default, alias = "notes", skip_serializing_if = "Vec::is_empty")]
+    pub annotations: Vec<Annotation>,
 }
 
-/// A note pinned to a grid point of the drawing.
+/// An annotation pinned to a grid point of the drawing.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Note {
+pub struct Annotation {
     pub id: u64,
+    /// Overlay kind (`note`, `label`, ...; see gizmos `docs/annotations.md`).
+    #[serde(default = "default_annotation_kind")]
+    pub kind: String,
     pub gx: i32,
     pub gy: i32,
     pub text: String,
@@ -653,10 +656,10 @@ pub struct Note {
     /// "user" (left in the editor) or "claude" (an annotation).
     #[serde(default = "default_note_author")]
     pub author: String,
-    /// Default visibility; the `note(<id>)` signal value overrides it (0 hidden, 1 shown).
+    /// Default visibility; the `ann(<id>)` signal value overrides it (0 hidden, 1 shown).
     #[serde(default = "default_true")]
     pub visible: bool,
-    /// Default open state (bubble shown); `note(<id>):active` overrides it.
+    /// Default open state of a note (bubble shown); `ann(<id>):active` overrides it.
     #[serde(default)]
     pub active: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -665,21 +668,25 @@ pub struct Note {
     pub reply: Option<String>,
 }
 
+fn default_annotation_kind() -> String {
+    "note".into()
+}
+
 fn default_note_author() -> String {
     "user".into()
 }
 
 impl Schematic {
-    pub fn note(&self, id: u64) -> Option<&Note> {
-        self.notes.iter().find(|n| n.id == id)
+    pub fn annotation(&self, id: u64) -> Option<&Annotation> {
+        self.annotations.iter().find(|n| n.id == id)
     }
 
-    pub fn note_mut(&mut self, id: u64) -> Option<&mut Note> {
-        self.notes.iter_mut().find(|n| n.id == id)
+    pub fn annotation_mut(&mut self, id: u64) -> Option<&mut Annotation> {
+        self.annotations.iter_mut().find(|n| n.id == id)
     }
 
-    pub fn next_note_id(&self) -> u64 {
-        self.notes.iter().map(|n| n.id).max().unwrap_or(0) + 1
+    pub fn next_annotation_id(&self) -> u64 {
+        self.annotations.iter().map(|n| n.id).max().unwrap_or(0) + 1
     }
 
     pub fn component(&self, id: &str) -> Option<&Component> {
@@ -751,7 +758,7 @@ impl Schematic {
             components: Vec::new(),
             nets: Vec::new(),
             probes: Vec::new(),
-            notes: Vec::new(),
+            annotations: Vec::new(),
             options: RenderOptions::default(),
         }
     }
@@ -976,7 +983,7 @@ impl Schematic {
                 },
             ],
             probes: Vec::new(),
-            notes: Vec::new(),
+            annotations: Vec::new(),
             options: RenderOptions::default(),
         }
     }

@@ -267,14 +267,14 @@ pub(super) fn handle_tool_call(
             }
             text_result(out)
         }
-        "get_notes" => {
+        "get_annotations" => {
             let all = args
                 .get("include_resolved")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false);
-            text_result(json!({ "notes": session.live.notes(all) }))
+            text_result(json!({ "annotations": session.live.annotations(all) }))
         }
-        "add_note" => {
+        "add_annotation" => {
             let text = args
                 .get("text")
                 .and_then(|v| v.as_str())
@@ -291,10 +291,13 @@ pub(super) fn handle_tool_call(
             if let Some(id) = args.get("id").and_then(|v| v.as_u64()) {
                 let pos = match (gx, gy, &target) {
                     (Some(x), Some(y), _) => Some((x as i32, y as i32)),
-                    (_, _, Some(t)) => session.live.current().and_then(|s| note_anchor(&s, t)),
+                    (_, _, Some(t)) => session
+                        .live
+                        .current()
+                        .and_then(|s| annotation_anchor(&s, t)),
                     _ => None,
                 };
-                return match session.live.update_note(
+                return match session.live.update_annotation(
                     id,
                     pos.map(|p| p.0),
                     pos.map(|p| p.1),
@@ -302,7 +305,7 @@ pub(super) fn handle_tool_call(
                     visible,
                     active,
                 ) {
-                    Some(n) => text_result(json!({ "note": n })),
+                    Some(n) => text_result(json!({ "annotation": n })),
                     None => tool_error(&format!("No note {id}")),
                 };
             }
@@ -311,14 +314,24 @@ pub(super) fn handle_tool_call(
             };
             let (gx, gy) = match (gx, gy, &target) {
                 (Some(x), Some(y), _) => (x as i32, y as i32),
-                (_, _, Some(t)) => match session.live.current().and_then(|s| note_anchor(&s, t)) {
+                (_, _, Some(t)) => match session
+                    .live
+                    .current()
+                    .and_then(|s| annotation_anchor(&s, t))
+                {
                     Some(p) => p,
                     None => return tool_error(&format!("Unknown target `{t}`; give gx/gy")),
                 },
                 _ => return tool_error("Give gx/gy or a target"),
             };
-            match session.live.add_note(crate::live::ReviewNote {
+            let kind = args
+                .get("kind")
+                .and_then(|v| v.as_str())
+                .unwrap_or("note")
+                .to_string();
+            match session.live.add_annotation(crate::live::Annotation {
                 id: 0,
+                kind,
                 gx,
                 gy,
                 text,
@@ -329,13 +342,13 @@ pub(super) fn handle_tool_call(
                 resolved: false,
                 reply: None,
             }) {
-                Some(note) => text_result(json!({ "note": note })),
+                Some(note) => text_result(json!({ "annotation": note })),
                 None => tool_error("No circuit loaded"),
             }
         }
-        "clear_notes" => {
+        "clear_annotations" => {
             if let Some(id) = args.get("id").and_then(|v| v.as_u64()) {
-                return if session.live.delete_note(id) {
+                return if session.live.delete_annotation(id) {
                     text_result(json!({ "removed": 1 }))
                 } else {
                     tool_error(&format!("No note {id}"))
@@ -347,15 +360,15 @@ pub(super) fn handle_tool_call(
                 .unwrap_or("claude");
             let n = session
                 .live
-                .clear_notes(if who == "all" { None } else { Some(who) });
+                .clear_annotations(if who == "all" { None } else { Some(who) });
             text_result(json!({ "removed": n }))
         }
-        "resolve_note" => {
+        "resolve_annotation" => {
             let Some(id) = args.get("id").and_then(|v| v.as_u64()) else {
                 return tool_error("Missing `id`");
             };
             let reply = args.get("reply").and_then(|v| v.as_str()).map(String::from);
-            if session.live.resolve_note(id, reply) {
+            if session.live.resolve_annotation(id, reply) {
                 text_result(json!({ "resolved": id }))
             } else {
                 tool_error(&format!("No note {id}"))
@@ -507,7 +520,7 @@ pub(super) fn handle_tool_call(
 
 /// Grid point for a note on `target`: a component's position, or the first pin of a net
 /// (looked up by id, key name such as `FULL/HALF/Fb`, or plain name).
-fn note_anchor(schem: &schem_layout::Schematic, target: &str) -> Option<(i32, i32)> {
+fn annotation_anchor(schem: &schem_layout::Schematic, target: &str) -> Option<(i32, i32)> {
     if let Some(c) = schem.component(target) {
         return Some((c.gx, c.gy));
     }
