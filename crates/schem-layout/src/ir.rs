@@ -294,6 +294,50 @@ pub struct Component {
     /// Locked components keep their position, rotation and flip during auto-placement.
     #[serde(default, skip_serializing_if = "is_false")]
     pub locked: bool,
+    /// Module hierarchy: which expanded module this part is drawn in, and for modules their
+    /// contents and expansion state.
+    #[serde(default, skip_serializing_if = "Nesting::is_empty")]
+    pub nest: Nesting,
+}
+
+/// Hierarchy state of a component (see `hier.rs`).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Nesting {
+    /// The expanded module this component sits inside (drawn within its frame).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+    /// Modules: contents drawn in place, inside a dashed frame.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub expanded: bool,
+    /// Expanded modules: frame `[x0, y0, x1, y1]` in grid units.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frame: Option<[i32; 4]>,
+    /// Expanded modules: grid position of each module pin (on the frame).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub pin_at: BTreeMap<String, GridPoint>,
+    /// Collapsed modules: their contents, in coordinates relative to the frame origin.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sub: Option<Box<SubCircuit>>,
+}
+
+impl Nesting {
+    pub fn is_empty(&self) -> bool {
+        self.parent.is_none()
+            && !self.expanded
+            && self.frame.is_none()
+            && self.pin_at.is_empty()
+            && self.sub.is_none()
+    }
+}
+
+/// Contents of a collapsed module: its parts and nets (ports are the module pins) and the frame
+/// size it expands to.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct SubCircuit {
+    pub components: Vec<Component>,
+    pub nets: Vec<Net>,
+    /// Frame `[width, height]` in grid units.
+    pub size: [i32; 2],
 }
 
 fn is_false(b: &bool) -> bool {
@@ -304,6 +348,10 @@ impl Component {
     /// Effective `(width, height)` footprint in half-cell grid units, accounting for dynamic
     /// [`ComponentKind::Module`] pin counts and 90° rotation.
     pub fn footprint(&self) -> (i32, i32) {
+        // An expanded module is only a frame around its contents.
+        if self.nest.expanded {
+            return (0, 0);
+        }
         if self.kind != ComponentKind::Module {
             return self.kind.footprint();
         }
@@ -694,6 +742,7 @@ impl Schematic {
                     params: vin_params,
                     block_pins: Vec::new(),
                     locked: false,
+                    nest: Default::default(),
                 },
                 Component {
                     id: "gnd_in".into(),
@@ -709,6 +758,7 @@ impl Schematic {
                     params: BTreeMap::new(),
                     block_pins: Vec::new(),
                     locked: false,
+                    nest: Default::default(),
                 },
                 Component {
                     id: "Mp".into(),
@@ -724,6 +774,7 @@ impl Schematic {
                     params: mp_params,
                     block_pins: Vec::new(),
                     locked: false,
+                    nest: Default::default(),
                 },
                 Component {
                     id: "Mn".into(),
@@ -739,6 +790,7 @@ impl Schematic {
                     params: mn_params,
                     block_pins: Vec::new(),
                     locked: false,
+                    nest: Default::default(),
                 },
                 Component {
                     id: "vdd_p".into(),
@@ -754,6 +806,7 @@ impl Schematic {
                     params: BTreeMap::new(),
                     block_pins: Vec::new(),
                     locked: false,
+                    nest: Default::default(),
                 },
                 Component {
                     id: "gnd_n".into(),
@@ -769,6 +822,7 @@ impl Schematic {
                     params: BTreeMap::new(),
                     block_pins: Vec::new(),
                     locked: false,
+                    nest: Default::default(),
                 },
                 Component {
                     id: "port_x".into(),
@@ -784,6 +838,7 @@ impl Schematic {
                     params: BTreeMap::new(),
                     block_pins: Vec::new(),
                     locked: false,
+                    nest: Default::default(),
                 },
                 Component {
                     id: "port_y".into(),
@@ -799,6 +854,7 @@ impl Schematic {
                     params: BTreeMap::new(),
                     block_pins: Vec::new(),
                     locked: false,
+                    nest: Default::default(),
                 },
             ],
             nets: vec![

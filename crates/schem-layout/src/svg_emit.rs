@@ -1540,7 +1540,24 @@ pub fn place_labels(
         let (hw, hh) = comp_label_half_size(&plain);
         let offset = match c.label_offset {
             Some(pinned) => pinned,
+            // Expanded module: its name inside the frame's top-left corner.
+            None if c.nest.expanded => {
+                let off = [hw + 8.0, hh + 6.0];
+                occ.mark_label_box(cx + off[0], cy + off[1], hw, hh);
+                off
+            }
             None if c.kind == ComponentKind::Module => [0.0, 0.0],
+            // Boundary port: pin name just inside the frame, beside the wire.
+            None if crate::hier::is_boundary_port(c) => {
+                let off = match c.port_side {
+                    crate::ir::PortSide::Right => [-(hw + 6.0), -(hh + 2.0)],
+                    crate::ir::PortSide::Top => [hw + 5.0, hh + 5.0],
+                    crate::ir::PortSide::Bottom => [hw + 5.0, -(hh + 5.0)],
+                    _ => [hw + 6.0, -(hh + 2.0)],
+                };
+                occ.mark_label_box(cx + off[0], cy + off[1], hw, hh);
+                off
+            }
             None if c.kind.is_port() && c.port_side != crate::ir::PortSide::Free => {
                 // Edge ports: label sits just outside the pin, on the drawing's edge side (beyond
                 // the input pentagon, whose body points that way).

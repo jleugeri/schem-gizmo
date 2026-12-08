@@ -1,0 +1,407 @@
+{
+  "name": "Nested",
+  "slug": "circuit",
+  "components": [
+    {
+      "id": "IN",
+      "kind": "port",
+      "gx": 2,
+      "gy": 7,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "IN",
+      "port_side": "left",
+      "port_dir": "input"
+    },
+    {
+      "id": "OUT",
+      "kind": "port",
+      "gx": 22,
+      "gy": 4,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "OUT",
+      "port_side": "right",
+      "port_dir": "output"
+    },
+    {
+      "id": "BUF",
+      "kind": "module",
+      "gx": 4,
+      "gy": 1,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "\\mathrm{buf}",
+      "port_side": "free",
+      "block_pins": [
+        {
+          "name": "a",
+          "side": "left"
+        },
+        {
+          "name": "y",
+          "side": "right"
+        }
+      ],
+      "nest": {
+        "expanded": true,
+        "frame": [
+          4,
+          1,
+          20,
+          14
+        ],
+        "pin_at": {
+          "a": {
+            "x": 4,
+            "y": 7
+          },
+          "y": {
+            "x": 20,
+            "y": 4
+          }
+        }
+      }
+    },
+    {
+      "id": "BUF/a",
+      "kind": "port",
+      "gx": 4,
+      "gy": 7,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "a",
+      "port_side": "left",
+      "port_dir": "input",
+      "nest": {
+        "parent": "BUF"
+      }
+    },
+    {
+      "id": "BUF/y",
+      "kind": "port",
+      "gx": 20,
+      "gy": 4,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "y",
+      "port_side": "right",
+      "port_dir": "output",
+      "nest": {
+        "parent": "BUF"
+      }
+    },
+    {
+      "id": "BUF/I1",
+      "kind": "module",
+      "gx": 8,
+      "gy": 2,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "\\mathrm{inv}",
+      "port_side": "free",
+      "block_pins": [
+        {
+          "name": "a",
+          "side": "left"
+        },
+        {
+          "name": "y",
+          "side": "right"
+        }
+      ],
+      "nest": {
+        "parent": "BUF",
+        "expanded": true,
+        "frame": [
+          8,
+          2,
+          15,
+          12
+        ],
+        "pin_at": {
+          "a": {
+            "x": 8,
+            "y": 7
+          },
+          "y": {
+            "x": 15,
+            "y": 8
+          }
+        }
+      }
+    },
+    {
+      "id": "BUF/I2",
+      "kind": "not",
+      "gx": 16,
+      "gy": 3,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "I2",
+      "port_side": "free",
+      "nest": {
+        "parent": "BUF"
+      }
+    },
+    {
+      "id": "BUF/I1/a",
+      "kind": "port",
+      "gx": 8,
+      "gy": 7,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "a",
+      "port_side": "left",
+      "port_dir": "input",
+      "nest": {
+        "parent": "BUF/I1"
+      }
+    },
+    {
+      "id": "BUF/I1/y",
+      "kind": "port",
+      "gx": 15,
+      "gy": 8,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "y",
+      "port_side": "right",
+      "port_dir": "output",
+      "nest": {
+        "parent": "BUF/I1"
+      }
+    },
+    {
+      "id": "BUF/I1/Mp",
+      "kind": "pmos",
+      "gx": 10,
+      "gy": 6,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "Mp",
+      "port_side": "free",
+      "nest": {
+        "parent": "BUF/I1"
+      }
+    },
+    {
+      "id": "BUF/I1/Mn",
+      "kind": "nmos",
+      "gx": 10,
+      "gy": 8,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "Mn",
+      "port_side": "free",
+      "nest": {
+        "parent": "BUF/I1"
+      }
+    },
+    {
+      "id": "BUF/I1/VDD",
+      "kind": "vdd",
+      "gx": 11,
+      "gy": 5,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "V_{\\mathrm{DD}}",
+      "port_side": "free",
+      "nest": {
+        "parent": "BUF/I1"
+      }
+    },
+    {
+      "id": "BUF/I1/GND",
+      "kind": "gnd",
+      "gx": 11,
+      "gy": 11,
+      "rot": 0,
+      "flip": false,
+      "label_tex": "",
+      "port_side": "free",
+      "nest": {
+        "parent": "BUF/I1"
+      }
+    }
+  ],
+  "nets": [
+    {
+      "id": "n_in",
+      "name": "in",
+      "label_tex": "in",
+      "pins": [
+        {
+          "comp": "IN",
+          "pin": "p"
+        },
+        {
+          "comp": "BUF",
+          "pin": "a"
+        }
+      ]
+    },
+    {
+      "id": "n_out",
+      "name": "out",
+      "label_tex": "out",
+      "pins": [
+        {
+          "comp": "BUF",
+          "pin": "y"
+        },
+        {
+          "comp": "OUT",
+          "pin": "p"
+        }
+      ]
+    },
+    {
+      "id": "BUF/n_a",
+      "name": "a",
+      "label_tex": "a",
+      "pins": [
+        {
+          "comp": "BUF/a",
+          "pin": "p"
+        },
+        {
+          "comp": "BUF/I1",
+          "pin": "a"
+        }
+      ]
+    },
+    {
+      "id": "BUF/n_m",
+      "name": "m",
+      "label_tex": "m",
+      "pins": [
+        {
+          "comp": "BUF/I1",
+          "pin": "y"
+        },
+        {
+          "comp": "BUF/I2",
+          "pin": "in"
+        }
+      ]
+    },
+    {
+      "id": "BUF/n_y",
+      "name": "y",
+      "label_tex": "y",
+      "pins": [
+        {
+          "comp": "BUF/I2",
+          "pin": "out"
+        },
+        {
+          "comp": "BUF/y",
+          "pin": "p"
+        }
+      ]
+    },
+    {
+      "id": "BUF/I1/n_a",
+      "name": "a",
+      "label_tex": "a",
+      "pins": [
+        {
+          "comp": "BUF/I1/a",
+          "pin": "p"
+        },
+        {
+          "comp": "BUF/I1/Mp",
+          "pin": "g"
+        },
+        {
+          "comp": "BUF/I1/Mn",
+          "pin": "g"
+        }
+      ]
+    },
+    {
+      "id": "BUF/I1/n_y",
+      "name": "y",
+      "label_tex": "y",
+      "pins": [
+        {
+          "comp": "BUF/I1/y",
+          "pin": "p"
+        },
+        {
+          "comp": "BUF/I1/Mp",
+          "pin": "d"
+        },
+        {
+          "comp": "BUF/I1/Mn",
+          "pin": "d"
+        }
+      ]
+    },
+    {
+      "id": "BUF/I1/n_vdd",
+      "name": "vdd",
+      "label_tex": "vdd",
+      "pins": [
+        {
+          "comp": "BUF/I1/VDD",
+          "pin": "p"
+        },
+        {
+          "comp": "BUF/I1/Mp",
+          "pin": "s"
+        }
+      ]
+    },
+    {
+      "id": "BUF/I1/n_gnd",
+      "name": "gnd",
+      "label_tex": "gnd",
+      "pins": [
+        {
+          "comp": "BUF/I1/GND",
+          "pin": "p"
+        },
+        {
+          "comp": "BUF/I1/Mn",
+          "pin": "s"
+        }
+      ]
+    }
+  ],
+  "options": {
+    "crossing_style": "straight",
+    "align_local_supplies": true,
+    "cell_px": 30.0,
+    "track_pitch_px": 6.5,
+    "hop_radius_px": 5.5,
+    "default_channel_cap": 3,
+    "port_dir_symbols": true,
+    "cut_weights": {
+      "auto_cut": true,
+      "crossing": 1.0,
+      "cut": 1.5,
+      "length": 0.02,
+      "bend": 0.1,
+      "min_gain": 0.25
+    },
+    "place_weights": {
+      "wirelength": 1.4,
+      "crossing": 18.0,
+      "pmos_above": 24.0,
+      "drain_align": 2.5,
+      "series_dx": 3.0,
+      "series_dy": 1.5,
+      "area": 0.0,
+      "pair_row": 6.0,
+      "pair_orient": 6.0,
+      "pair_gap": 0.5,
+      "pair_axis": 6.0,
+      "pair_cross": 6.0,
+      "tail_center": 0.75,
+      "supply_row": 2.0,
+      "pin_clash": 20.0
+    }
+  }
+}

@@ -729,6 +729,9 @@ pub fn component_local_pin_offsets(c: &Component) -> Vec<(String, (i32, i32))> {
 
 /// Component-aware local pin leads in local pixel space (relative to component center `(0, 0)`).
 pub fn component_local_pin_leads(c: &Component, cell_px: f32) -> Vec<PinLead> {
+    if c.nest.expanded {
+        return Vec::new();
+    }
     if c.kind != ComponentKind::Module {
         return local_pin_leads(c.kind, cell_px);
     }
@@ -883,6 +886,9 @@ pub fn component_center_grid(c: &Component) -> GridPoint {
 
 /// Exact integer half-cell grid vertex for a component's named pin.
 pub fn pin_grid_pos(c: &Component, pin: &str) -> Option<GridPoint> {
+    if c.nest.expanded {
+        return c.nest.pin_at.get(pin).copied();
+    }
     let center = component_center_grid(c);
     let (_, (dx, dy)) = component_local_pin_offsets(c)
         .into_iter()
@@ -893,6 +899,9 @@ pub fn pin_grid_pos(c: &Component, pin: &str) -> Option<GridPoint> {
 
 /// Return all pins of a component with their grid positions.
 pub fn all_component_pins(c: &Component) -> Vec<(String, GridPoint)> {
+    if c.nest.expanded {
+        return c.nest.pin_at.iter().map(|(n, p)| (n.clone(), *p)).collect();
+    }
     let center = component_center_grid(c);
     component_local_pin_offsets(c)
         .into_iter()
@@ -989,6 +998,7 @@ pub fn port_symbol_reach(c: &Component, opts: &crate::ir::RenderOptions) -> f32 
     if c.kind == ComponentKind::Port
         && opts.port_dir_symbols
         && c.port_dir == crate::ir::PortDir::Input
+        && c.nest.parent.is_none()
     {
         opts.cell_px * (PORT_INPUT_LEN + PORT_INPUT_LEAD)
     } else {
@@ -1151,6 +1161,57 @@ pub fn render_symbol_svg(
         }
     }
 
+    if c.nest.expanded {
+        // A dashed frame around the contents; (cx, cy) is its top-left corner.
+        let f = c.nest.frame.unwrap_or([c.gx, c.gy, c.gx + 8, c.gy + 6]);
+        let (w, h) = (
+            (f[2] - f[0]) as f32 * cell_px,
+            (f[3] - f[1]) as f32 * cell_px,
+        );
+        let (fx, fy) = (
+            (f[0] - c.gx) as f32 * cell_px,
+            (f[1] - c.gy) as f32 * cell_px,
+        );
+        let (hit, lock) = if editor_mode {
+            (
+                format!(
+                    r##"<rect class="schem-comp-hit schem-frame-hit" x="{fx:.1}" y="{fy:.1}" width="{w:.1}" height="{h:.1}" fill="none" stroke="transparent" stroke-width="10" pointer-events="stroke"/><rect class="schem-comp-sel-ring" x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="6" fill="none"/>"##,
+                    fx - 4.0,
+                    fy - 4.0,
+                    w + 8.0,
+                    h + 8.0
+                ),
+                lock_glyph_svg(c, cell_px),
+            )
+        } else {
+            (String::new(), String::new())
+        };
+        return format!(
+            r##"<g id="{id}" class="schem-comp schem-module-frame" data-comp="{id}" data-kind="{kind:?}" data-expanded="true" transform="translate({cx:.2},{cy:.2})">
+  {hit}
+  <rect x="{fx:.1}" y="{fy:.1}" width="{w:.1}" height="{h:.1}" rx="6" fill="none" stroke="#64748b" stroke-width="1.2" stroke-dasharray="6 4"/>
+  {lock}
+</g>"##,
+            id = c.id,
+            kind = c.kind,
+        );
+    }
+    if c.kind == ComponentKind::Port && c.nest.parent.is_some() {
+        // Boundary port of an expanded module: a small square on the frame.
+        let hit = if editor_mode {
+            r##"<circle class="schem-comp-hit" cx="0" cy="0" r="7" fill="transparent" stroke="none"/><circle class="schem-comp-sel-ring" cx="0" cy="0" r="9"/>"##
+        } else {
+            ""
+        };
+        return format!(
+            r##"<g id="{id}" class="schem-comp schem-boundary-port" data-comp="{id}" data-kind="{kind:?}" transform="translate({cx:.2},{cy:.2})">
+  {hit}
+  <rect x="-3.5" y="-3.5" width="7" height="7" fill="#ffffff" stroke="#475569" stroke-width="1.2"/>
+</g>"##,
+            id = c.id,
+            kind = c.kind,
+        );
+    }
     if c.kind == ComponentKind::Module {
         let (bw, bh) = block_unrotated_dims(c);
         let box_hw = (bw as f32 / 2.0) * cell_px - 10.0;

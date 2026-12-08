@@ -306,6 +306,11 @@
       user-select: none;
       overflow: visible;
     }
+    /* No accidental text selection anywhere on the drawing (labels, KaTeX overlays). */
+    #stageViewport, #stageViewport * {
+      -webkit-user-select: none;
+      user-select: none;
+    }
     .svg-stage-wrap svg #grid-layer { display: none !important; }
     .svg-stage-wrap svg #svg-bg { fill: transparent !important; }
     .mode-pill {
@@ -408,6 +413,11 @@
     }
     #svgHost svg .selected-comp .schem-comp-sel-ring {
       opacity: 1;
+    }
+    /* Expanded module frames: a faint tint when selected; clicks inside reach the contents. */
+    #svgHost svg .schem-module-frame .schem-comp-sel-ring {
+      fill: rgba(37, 99, 235, 0.04) !important;
+      pointer-events: none;
     }
     #svgHost svg .selected-net .schem-wire {
       stroke: #2563eb !important;
@@ -698,6 +708,13 @@
             </div>
           </div>
           <div id="blockPinsBox" class="hidden" style="margin-top:9px;padding-top:8px;border-top:1px solid var(--border)">
+            <div class="prop-label" style="margin-bottom:5px">Contents</div>
+            <div class="row" style="gap:6px;margin-bottom:6px;flex-wrap:wrap">
+              <button type="button" class="sm" id="btnModuleExpand" title="Show the contents in place inside a dashed frame (double-click the module)">Expand</button>
+              <button type="button" class="sm" id="btnModuleFit" title="Shrink the frame around its contents">Fit frame</button>
+              <button type="button" class="sm" id="btnModuleAutoplace" title="Auto-place the contents on their own; ports stay on their sides">Auto-place inside</button>
+            </div>
+            <div class="muted" id="moduleInfo" style="font-size:11px;margin-bottom:8px"></div>
             <div class="prop-label" style="margin-bottom:5px">Block Pins</div>
             <div id="blockPinsList" style="margin-bottom:6px"></div>
             <div class="row">
@@ -1427,6 +1444,7 @@
       }
       const c = compOrKind;
       if (c.kind === 'vdd' || c.kind === 'gnd' || c.kind === 'port') return [0, 0];
+      if (c.nest?.expanded) return [0, 0]; // only a frame; anchored at its top-left corner
       if (c.kind !== 'module') return [2, 2];
       let nL = 0, nR = 0, nT = 0, nB = 0;
       for (const p of (c.block_pins || [])) {
@@ -1696,6 +1714,15 @@
         compEl.addEventListener('click', (ev) => {
           ev.stopPropagation();
         });
+        // Double-click a module to show / hide its contents.
+        if (compEl.getAttribute('data-kind') === 'Module') {
+          compEl.addEventListener('dblclick', (ev) => {
+            ev.stopPropagation();
+            const id = compEl.getAttribute('data-comp');
+            const expanded = compEl.getAttribute('data-expanded') === 'true';
+            mutate({ op: expanded ? 'collapse_module' : 'expand_module', id });
+          });
+        }
         compEl.addEventListener('pointerdown', (ev) => {
           // Clicking the hover padlock toggles the component's auto-place lock instead of dragging.
           const lockEl = ev.target.closest?.('.schem-lock');
@@ -2258,6 +2285,33 @@
       renderSidebar();
     }
 
+    // Tab / Shift-Tab: cycle the selection through the components under the mouse (to reach one
+    // hidden under another), or through all components in reading order when none is under it.
+    const tabCycle = { x: null, y: null };
+    window.addEventListener('mousemove', (ev) => { tabCycle.x = ev.clientX; tabCycle.y = ev.clientY; }, { passive: true });
+    window.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'Tab' || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      if (ev.target.closest && ev.target.closest('input, textarea, select, [contenteditable]')) return;
+      const comps = state.schematic?.components || [];
+      if (!comps.length) return;
+      ev.preventDefault();
+      let ids = [];
+      if (tabCycle.x != null) {
+        for (const el of document.elementsFromPoint(tabCycle.x, tabCycle.y)) {
+          const g = el.closest && el.closest('#svgHost [data-comp]');
+          const id = g && g.getAttribute('data-comp');
+          if (id && !ids.includes(id) && comps.some((c) => c.id === id)) ids.push(id);
+        }
+      }
+      if (ids.length < 2) {
+        ids = [...comps].sort((a, b) => (a.gy - b.gy) || (a.gx - b.gx) || a.id.localeCompare(b.id)).map((c) => c.id);
+      }
+      const i = ids.indexOf(state.selectedComp);
+      const next = i < 0 ? (ev.shiftKey ? ids.length - 1 : 0) : (i + (ev.shiftKey ? -1 : 1) + ids.length) % ids.length;
+      selectComponent(ids[next]);
+      showToast(`${ids[next]}  (${next + 1}/${ids.length})`);
+    });
+
     function selectComponent(id) {
       state.selectedComp = id;
       state.selectedNet = null;
@@ -2424,6 +2478,16 @@
 
         // Custom Block Pins editor
         $('blockPinsBox').classList.toggle('hidden', !isBlock);
+        if (isBlock) {
+          const expanded = !!comp.nest?.expanded;
+          const inside = (state.schematic.components || []).filter((x) => x.nest?.parent === comp.id).length;
+          const stored = comp.nest?.sub?.components?.length || 0;
+          $('btnModuleExpand').textContent = expanded ? 'Collapse' : 'Expand';
+          $('btnModuleFit').disabled = !expanded;
+          $('moduleInfo').textContent = expanded
+            ? `Expanded: ${inside} part(s) inside. Drag parts into or out of the frame to move them into or out of the module; wires crossing the frame become pins.`
+            : stored ? `Collapsed: ${stored} part(s) inside.` : 'Empty: expand it and add parts inside the frame.';
+        }
         if (isBlock) {
           const bpl = $('blockPinsList');
           bpl.innerHTML = '';
@@ -2829,6 +2893,20 @@
       $('paramKeyInput').value = '';
       $('paramValInput').value = '';
       mutate({ op: 'set_comp_param', id: state.selectedComp, key: k, value: v || null });
+    });
+    const selectedModule = () =>
+      state.schematic?.components?.find((x) => x.id === state.selectedComp && x.kind === 'module');
+    $('btnModuleExpand').addEventListener('click', () => {
+      const c = selectedModule();
+      if (c) mutate({ op: c.nest?.expanded ? 'collapse_module' : 'expand_module', id: c.id });
+    });
+    $('btnModuleFit').addEventListener('click', () => {
+      const c = selectedModule();
+      if (c) mutate({ op: 'fit_module', id: c.id });
+    });
+    $('btnModuleAutoplace').addEventListener('click', () => {
+      const c = selectedModule();
+      if (c) mutate({ op: 'autoplace_module', id: c.id });
     });
     $('btnAddBlockPin').addEventListener('click', () => {
       const c = state.schematic?.components?.find((x) => x.id === state.selectedComp && x.kind === 'module');

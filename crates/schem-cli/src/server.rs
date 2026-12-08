@@ -626,7 +626,12 @@ fn handle_connection(
         }
         ("GET", p) if p.starts_with("/katex/") => {
             let rel = p.trim_start_matches("/katex/");
-            let Ok(sub) = safe_rel_path(&root.join("web/katex"), rel) else {
+            // The workspace may be any folder; fall back to the KaTeX copy in the source tree.
+            let mut dir = root.join("web/katex");
+            if !dir.is_dir() {
+                dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/katex");
+            }
+            let Ok(sub) = safe_rel_path(&dir, rel) else {
                 return send_error(&mut stream, 400, "Invalid path");
             };
             match std::fs::read(&sub) {

@@ -24,6 +24,7 @@ Usage:
   schem route <in.schematic.json> [--hops]
   schem check <in.schematic.json>            (layout issues as JSON; exit 1 on errors)
   schem cut <in.schematic.json> [-o out.json] (choose which auto nets to draw in labelled parts)
+  schem build <spec.json> [-o out.schematic.json] (compact spec → placed schematic)
   schem edit <in.schematic.json> '<op json or [ops]>' [-o out.json] (apply edit ops, e.g. {{"op":"straighten_ports"}})
   schem bench <dir> [--weights w.json] [--render out_dir] [--tune rounds]
                                              (auto-place textbook circuits and compare with their reference layouts)
@@ -53,6 +54,7 @@ fn main() -> ExitCode {
         "check" => cmd_check(&args[1..]),
         "cut" => cmd_cut(&args[1..]),
         "edit" => cmd_edit(&args[1..]),
+        "build" => cmd_build(&args[1..]),
         "bench" => cmd_bench(&args[1..]),
         "export-spice" => cmd_export_spice(&args[1..]),
         "render-widget" => cmd_render_widget(&args[1..]),
@@ -291,7 +293,9 @@ fn cmd_bench(args: &[String]) -> Result<(), String> {
                 .cloned()
                 .collect();
             for k in keys {
-                let base = serde_json::to_value(&weights).unwrap()[&k].as_f64().unwrap();
+                let base = serde_json::to_value(&weights).unwrap()[&k]
+                    .as_f64()
+                    .unwrap();
                 let cands: Vec<f64> = if base == 0.0 {
                     vec![0.5, 2.0]
                 } else {
@@ -356,8 +360,24 @@ fn cmd_cut(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+fn cmd_build(args: &[String]) -> Result<(), String> {
+    let src = args.first().ok_or("Expected `<spec.json>`")?;
+    let out = match args.get(1).map(String::as_str) {
+        Some("-o") | Some("--out") => args.get(2).cloned().ok_or("Missing path after -o")?,
+        _ => src.replace(".json", ".schematic.json"),
+    };
+    let text = fs::read_to_string(src).map_err(|e| e.to_string())?;
+    let spec: schem_layout::api::CompactCircuitSpec =
+        serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let schem = schem_layout::api::build_schematic_from_spec(&spec)?;
+    fs::write(&out, serde_json::to_string_pretty(&schem).unwrap()).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 fn cmd_edit(args: &[String]) -> Result<(), String> {
-    let src = args.first().ok_or("Expected `<in.schematic.json> '<op json>'`")?;
+    let src = args
+        .first()
+        .ok_or("Expected `<in.schematic.json> '<op json>'`")?;
     let ops_text = args.get(1).ok_or("Expected an op as JSON")?;
     let out = match args.get(2).map(String::as_str) {
         Some("-o") | Some("--out") => args.get(3).cloned().ok_or("Missing path after -o")?,

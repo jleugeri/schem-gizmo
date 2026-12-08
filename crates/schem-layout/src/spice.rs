@@ -107,6 +107,7 @@ pub fn import_spice(text: &str, slug: &str, name: &str) -> Result<Schematic, Str
                 params: BTreeMap::new(),
                 block_pins: Vec::new(),
                 locked: false,
+                nest: Default::default(),
             });
             raw_nets.insert(
                 nid,
@@ -130,6 +131,7 @@ pub fn import_spice(text: &str, slug: &str, name: &str) -> Result<Schematic, Str
                 params: BTreeMap::new(),
                 block_pins: Vec::new(),
                 locked: false,
+                nest: Default::default(),
             });
             raw_nets.insert(
                 nid,
@@ -203,6 +205,7 @@ pub fn import_spice(text: &str, slug: &str, name: &str) -> Result<Schematic, Str
                     params,
                     block_pins: Vec::new(),
                     locked: false,
+                    nest: Default::default(),
                 });
                 attach_pin(&id, "d", nd, &mut components, &mut raw_nets);
                 attach_pin(&id, "g", ng, &mut components, &mut raw_nets);
@@ -233,6 +236,7 @@ pub fn import_spice(text: &str, slug: &str, name: &str) -> Result<Schematic, Str
                     params: parse_kv_params(&toks[5..]),
                     block_pins: Vec::new(),
                     locked: false,
+                    nest: Default::default(),
                 });
                 attach_pin(&id, "c", nc, &mut components, &mut raw_nets);
                 attach_pin(&id, "b", nb, &mut components, &mut raw_nets);
@@ -277,6 +281,7 @@ pub fn import_spice(text: &str, slug: &str, name: &str) -> Result<Schematic, Str
                     params,
                     block_pins: Vec::new(),
                     locked: false,
+                    nest: Default::default(),
                 });
                 attach_pin(&id, "p", np, &mut components, &mut raw_nets);
                 attach_pin(&id, "n", nn, &mut components, &mut raw_nets);
@@ -307,6 +312,7 @@ pub fn import_spice(text: &str, slug: &str, name: &str) -> Result<Schematic, Str
                     params: BTreeMap::new(),
                     block_pins: Vec::new(),
                     locked: false,
+                    nest: Default::default(),
                 });
                 attach_pin(&id, "a", na, &mut components, &mut raw_nets);
                 attach_pin(&id, "k", nk, &mut components, &mut raw_nets);
@@ -332,6 +338,7 @@ pub fn import_spice(text: &str, slug: &str, name: &str) -> Result<Schematic, Str
                     params: BTreeMap::new(),
                     block_pins: Vec::new(),
                     locked: false,
+                    nest: Default::default(),
                 });
                 attach_pin(&id, "p", np, &mut components, &mut raw_nets);
                 attach_pin(&id, "n", nn, &mut components, &mut raw_nets);
@@ -383,6 +390,7 @@ pub fn import_spice(text: &str, slug: &str, name: &str) -> Result<Schematic, Str
                         params: BTreeMap::new(),
                         block_pins: Vec::new(),
                         locked: false,
+                        nest: Default::default(),
                     });
                     for (pn, net_name) in pin_names.iter().zip(pin_nets.iter()) {
                         attach_pin(&id, pn, net_name, &mut components, &mut raw_nets);
@@ -423,6 +431,7 @@ pub fn import_spice(text: &str, slug: &str, name: &str) -> Result<Schematic, Str
                 params: BTreeMap::new(),
                 block_pins: Vec::new(),
                 locked: false,
+                nest: Default::default(),
             });
             raw_nets
                 .entry(pname.clone())
@@ -458,6 +467,7 @@ pub fn import_spice(text: &str, slug: &str, name: &str) -> Result<Schematic, Str
             params: BTreeMap::new(),
             block_pins: Vec::new(),
             locked: false,
+            nest: Default::default(),
         });
         raw_nets
             .entry(nname)
@@ -533,6 +543,88 @@ fn spice_inst_name(id: &str, prefix: char) -> String {
 /// in ngspice/xyce and lossless round-tripping back through [`import_spice`].
 pub fn export_spice(schem: &Schematic) -> String {
     use std::fmt::Write as _;
+    // Expanded modules are exported like collapsed ones: one `.subckt` per module with contents.
+    let mut flat = schem.clone();
+    let mut expanded: Vec<(usize, String)> = flat
+        .components
+        .iter()
+        .filter(|c| c.nest.expanded)
+        .map(|c| (crate::hier::ancestors(&flat, &c.id).len(), c.id.clone()))
+        .collect();
+    expanded.sort_by_key(|e| std::cmp::Reverse(e.0));
+    for (_, id) in expanded {
+        crate::hier::collapse(&mut flat, &id);
+    }
+    let mut out = String::new();
+    let _ = writeln!(out, "* {} (exported by schem)", schem.name);
+    let mut defs = String::new();
+    let mut seen = std::collections::BTreeSet::new();
+    subckt_defs(&flat, &mut defs, &mut seen);
+    out.push_str(&defs);
+    netlist_lines(&flat, &mut out);
+    out.push_str(".end\n");
+    out
+}
+
+/// Name of the `.subckt` a module instantiates.
+fn subckt_name(c: &crate::ir::Component) -> String {
+    c.params
+        .get("subckt")
+        .or_else(|| c.params.get("model"))
+        .cloned()
+        .unwrap_or_else(|| {
+            if c.nest.sub.is_some() {
+                sanitize_spice_ident(&c.id, "sub")
+            } else {
+                format!("{:?}", c.kind).to_ascii_lowercase()
+            }
+        })
+}
+
+/// `.subckt` definitions for every module with stored contents (nested ones first).
+fn subckt_defs(schem: &Schematic, out: &mut String, seen: &mut std::collections::BTreeSet<String>) {
+    use std::fmt::Write as _;
+    for c in &schem.components {
+        let Some(sub) = &c.nest.sub else {
+            continue;
+        };
+        let name = subckt_name(c);
+        if !seen.insert(name.clone()) {
+            continue;
+        }
+        let mut inner = Schematic {
+            name: name.clone(),
+            slug: name.clone(),
+            components: sub.components.clone(),
+            nets: sub.nets.clone(),
+            probes: Vec::new(),
+            options: schem.options.clone(),
+        };
+        // Nets on a boundary port are named after the module pin.
+        let pins: Vec<String> = crate::symbols::component_local_pin_offsets(c)
+            .into_iter()
+            .map(|(p, _)| p)
+            .collect();
+        for n in inner.nets.iter_mut() {
+            if let Some(p) = n.pins.iter().find_map(|pr| {
+                pins.iter()
+                    .find(|p| pr.comp == crate::hier::port_id(&c.id, p) || pr.comp == **p)
+                    .cloned()
+            }) {
+                n.name = p;
+            }
+        }
+        subckt_defs(&inner, out, seen);
+        let ports: Vec<String> = pins.iter().map(|p| sanitize_spice_ident(p, "p")).collect();
+        let _ = writeln!(out, ".subckt {name} {}", ports.join(" "));
+        netlist_lines(&inner, out);
+        let _ = writeln!(out, ".ends {name}");
+    }
+}
+
+/// Device lines of one netlist level (no header / `.end`).
+fn netlist_lines(schem: &Schematic, out: &mut String) {
+    use std::fmt::Write as _;
 
     let mut net_node: BTreeMap<String, String> = BTreeMap::new();
     for net in &schem.nets {
@@ -563,9 +655,6 @@ pub fn export_spice(schem: &Schematic) -> String {
             .cloned()
             .unwrap_or_else(|| format!("nc_{comp}_{pin}"))
     };
-
-    let mut out = String::new();
-    let _ = writeln!(out, "* {} (exported by schem)", schem.name);
 
     let ports: Vec<String> = schem
         .components
@@ -766,12 +855,7 @@ pub fn export_spice(schem: &Schematic) -> String {
                     .iter()
                     .map(|(pname, _)| node_for(&c.id, pname))
                     .collect();
-                let subckt = c
-                    .params
-                    .get("subckt")
-                    .or_else(|| c.params.get("model"))
-                    .cloned()
-                    .unwrap_or_else(|| format!("{:?}", c.kind).to_ascii_lowercase());
+                let subckt = subckt_name(c);
                 let _ = writeln!(
                     out,
                     "{name} {} {subckt}{}",
@@ -781,7 +865,4 @@ pub fn export_spice(schem: &Schematic) -> String {
             }
         }
     }
-
-    out.push_str(".end\n");
-    out
 }

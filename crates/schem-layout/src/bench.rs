@@ -47,9 +47,12 @@ pub fn similarity(reference: &Schematic, auto: &Schematic) -> (f32, f32) {
     let (mut same, mut pairs) = (0usize, 0usize);
     for (i, a) in devs.iter().enumerate() {
         for b in &devs[i + 1..] {
-            let (Some(ra), Some(rb), Some(xa), Some(xb)) =
-                (pos(reference, a), pos(reference, b), pos(auto, a), pos(auto, b))
-            else {
+            let (Some(ra), Some(rb), Some(xa), Some(xb)) = (
+                pos(reference, a),
+                pos(reference, b),
+                pos(auto, a),
+                pos(auto, b),
+            ) else {
                 continue;
             };
             pairs += 1;
@@ -60,9 +63,9 @@ pub fn similarity(reference: &Schematic, auto: &Schematic) -> (f32, f32) {
     }
     let flips = devs
         .iter()
-        .filter(|id| {
-            matches!((pos(reference, id), pos(auto, id)), (Some(r), Some(x)) if r.2 == x.2)
-        })
+        .filter(
+            |id| matches!((pos(reference, id), pos(auto, id)), (Some(r), Some(x)) if r.2 == x.2),
+        )
         .count();
     let relation = if pairs == 0 {
         1.0

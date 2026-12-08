@@ -368,6 +368,10 @@ pub fn check_layout(schem: &Schematic, routed: &RoutedSchematic) -> Vec<LayoutIs
                 if (pt.x, pt.y) != (ax, ay) {
                     continue;
                 }
+                // A boundary port shares its point with the module pin it stands for.
+                if c.nest.expanded && a.id == crate::hier::port_id(&c.id, &pin) {
+                    continue;
+                }
                 let other = net_of.get(&(c.id.clone(), pin.clone()));
                 if a_net.is_none() || other != a_net {
                     issues.push(LayoutIssue {
@@ -448,9 +452,26 @@ pub fn check_layout(schem: &Schematic, routed: &RoutedSchematic) -> Vec<LayoutIs
     let near = schem.options.track_pitch_px * 1.6;
     let min_run = cell_px;
     let mut reported: BTreeSet<(String, String)> = BTreeSet::new();
+    // Outer and inner net of a module pin meet on purpose at its boundary port.
+    let mut linked: BTreeSet<(String, String)> = BTreeSet::new();
+    for m in schem.components.iter().filter(|c| c.nest.expanded) {
+        for pin in m.nest.pin_at.keys() {
+            let outer = schem.net_for_pin(&m.id, pin).map(|n| n.id.clone());
+            let inner = schem
+                .net_for_pin(&crate::hier::port_id(&m.id, pin), "p")
+                .map(|n| n.id.clone());
+            if let (Some(o), Some(i)) = (outer, inner) {
+                linked.insert((o.clone(), i.clone()));
+                linked.insert((i, o));
+            }
+        }
+    }
     for (ai, a) in routed.nets.iter().enumerate() {
         for b in routed.nets.iter().skip(ai + 1) {
             let key = (a.name.clone(), b.name.clone());
+            if linked.contains(&(a.net_id.clone(), b.net_id.clone())) {
+                continue;
+            }
             if reported.contains(&key) {
                 continue;
             }

@@ -421,6 +421,7 @@ pub fn import_xschem(sch_text: &str, slug: &str, name: &str) -> Result<Schematic
             params,
             block_pins: Vec::new(),
             locked: false,
+            nest: Default::default(),
         });
 
         for (pname, (dx, dy)) in xschem_pin_offsets(kind) {

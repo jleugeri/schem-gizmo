@@ -102,6 +102,22 @@ pub enum MutationOp {
     OptimizeCuts,
     /// Slide unlocked ports along their side so their first wire runs straight.
     StraightenPorts,
+    /// Show a module's contents in place, inside a dashed frame (parts nearby move aside).
+    ExpandModule {
+        id: String,
+    },
+    /// Fold an expanded module back into a box (its contents are kept).
+    CollapseModule {
+        id: String,
+    },
+    /// Shrink-wrap an expanded module's frame around its contents.
+    FitModule {
+        id: String,
+    },
+    /// Auto-place a module's contents on their own (ports stay on their sides) and expand it.
+    AutoplaceModule {
+        id: String,
+    },
     /// Set auto-placement penalties by name (`crossing`, `pmos_above`, `pair_gap`, ... see
     /// `PlaceWeights`); unknown names and negative values are ignored. `reset` restores the
     /// defaults first.
@@ -249,6 +265,10 @@ impl MutationOp {
         "set_cut_weights",
         "set_place_weights",
         "straighten_ports",
+        "expand_module",
+        "collapse_module",
+        "fit_module",
+        "autoplace_module",
         "optimize_cuts",
         "set_label_side",
         "set_port_dir",
@@ -334,7 +354,89 @@ fn pin_is_source_on(schem: &Schematic, comp_id: &str, pin: &str) -> bool {
 /// - Coupled source/sink current probing & unprobing
 /// - Google-Maps-style wire waypoints
 pub fn apply_mutation(schem: &mut Schematic, op: MutationOp) {
+    apply_mutation_inner(schem, op);
+    crate::hier::prune_orphan_pins(schem);
+    crate::hier::sync(schem);
+}
+
+fn apply_mutation_inner(schem: &mut Schematic, op: MutationOp) {
     match op {
+        MutationOp::ExpandModule { id } => {
+            if crate::hier::expand(schem, &id) {
+                crate::hier::align_modules(schem);
+                // Parts moved aside: line their ports up again.
+                let held: std::collections::BTreeSet<String> = schem
+                    .components
+                    .iter()
+                    .filter(|c| !c.kind.is_port() || c.nest.parent.is_some())
+                    .map(|c| c.id.clone())
+                    .collect();
+                crate::placer::straighten_ports(schem, &held);
+            }
+        }
+        MutationOp::CollapseModule { id } => {
+            crate::hier::collapse(schem, &id);
+        }
+        MutationOp::FitModule { id } => {
+            crate::hier::fit_frame(schem, &id);
+        }
+        MutationOp::AutoplaceModule { id } => {
+            crate::hier::autoplace_module(schem, &id);
+        }
+        MutationOp::MoveComp { id, gx, gy }
+            if schem
+                .component(&id)
+                .is_some_and(crate::hier::is_boundary_port) =>
+        {
+            // Dragging a boundary port moves it to the nearest frame side, where it then stays.
+            let m = schem
+                .component(&id)
+                .and_then(|c| c.nest.parent.clone())
+                .unwrap_or_default();
+            let Some(f) = schem.component(&m).and_then(|c| c.nest.frame) else {
+                return;
+            };
+            let side = crate::hier::side_towards(f, gx as f32, gy as f32);
+            if let Some(c) = schem.component_mut(&id) {
+                c.gx = gx.clamp(f[0], f[2]);
+                c.gy = gy.clamp(f[1], f[3]);
+                c.port_side = side;
+                c.locked = true;
+            }
+        }
+        MutationOp::MoveComp { id, gx, gy }
+            if schem
+                .component(&id)
+                .is_some_and(crate::hier::is_expanded_module) =>
+        {
+            // Moving a frame moves everything in it.
+            let f = schem
+                .component(&id)
+                .and_then(|c| c.nest.frame)
+                .unwrap_or_default();
+            crate::hier::shift_subtree(schem, &id, gx - f[0], gy - f[1]);
+        }
+        MutationOp::RemoveComp { id }
+            if schem.component(&id).is_some_and(|c| {
+                c.kind == ComponentKind::Module || crate::hier::is_boundary_port(c)
+            }) =>
+        {
+            let c = schem.component(&id).cloned().unwrap();
+            if crate::hier::is_boundary_port(&c) {
+                // Removing a boundary port removes that module pin.
+                let m = c.nest.parent.clone().unwrap_or_default();
+                let pin = crate::hier::pin_of_port(&m, &id);
+                if let Some(mc) = schem.component_mut(&m) {
+                    mc.block_pins.retain(|b| b.name != pin);
+                    mc.nest.pin_at.remove(&pin);
+                }
+            } else {
+                for d in crate::hier::descendants(schem, &id) {
+                    remove_comp(schem, &d);
+                }
+            }
+            remove_comp(schem, &id);
+        }
         MutationOp::MoveComp { id, gx, gy } => {
             let Some(comp_clone) = schem.component(&id).cloned() else {
                 return;
@@ -698,6 +800,7 @@ pub fn apply_mutation(schem: &mut Schematic, op: MutationOp) {
                 params: BTreeMap::new(),
                 block_pins: pins_for_block,
                 locked,
+                nest: Default::default(),
             };
             let (w, h) = comp.footprint();
             if !is_footprint_free(schem, comp.gx, comp.gy, w, h, None) {
@@ -708,19 +811,7 @@ pub fn apply_mutation(schem: &mut Schematic, op: MutationOp) {
             schem.components.push(comp);
             auto_connect_overlapping_pins(schem, &cid);
         }
-        MutationOp::RemoveComp { id } => {
-            schem.components.retain(|c| c.id != id);
-            for net in &mut schem.nets {
-                net.pins.retain(|pr| pr.comp != id);
-            }
-            let valid_nets = prune_small_nets(schem);
-            schem.probes.retain(|p| match &p.kind {
-                ProbeKind::Voltage { net_id } => valid_nets.contains(net_id),
-                ProbeKind::Current { comp_id, .. } | ProbeKind::ComponentState { comp_id, .. } => {
-                    comp_id != &id
-                }
-            });
-        }
+        MutationOp::RemoveComp { id } => remove_comp(schem, &id),
         MutationOp::RenameComp { id, new_id } => {
             let new_id = new_id.trim().to_string();
             if new_id.is_empty() || new_id == id || schem.component(&new_id).is_some() {
@@ -754,6 +845,12 @@ pub fn apply_mutation(schem: &mut Schematic, op: MutationOp) {
                     }
                     _ => {}
                 }
+            }
+            if schem
+                .component(&new_id)
+                .is_some_and(|c| c.kind == ComponentKind::Module)
+            {
+                crate::hier::rename_module(schem, &id, &new_id);
             }
         }
         MutationOp::ConnectPins { from, to } => {
@@ -901,6 +998,20 @@ fn connect_pins_pair(schem: &mut Schematic, from: PinRef, to: PinRef) {
     }
 }
 
+fn remove_comp(schem: &mut Schematic, id: &str) {
+    schem.components.retain(|c| c.id != id);
+    for net in &mut schem.nets {
+        net.pins.retain(|pr| pr.comp != id);
+    }
+    let valid_nets = prune_small_nets(schem);
+    schem.probes.retain(|p| match &p.kind {
+        ProbeKind::Voltage { net_id } => valid_nets.contains(net_id),
+        ProbeKind::Current { comp_id, .. } | ProbeKind::ComponentState { comp_id, .. } => {
+            comp_id != id
+        }
+    });
+}
+
 fn auto_connect_overlapping_pins(schem: &mut Schematic, comp_id: &str) {
     let Some(comp) = schem.component(comp_id).cloned() else {
         return;
@@ -923,6 +1034,9 @@ fn auto_connect_overlapping_pins(schem: &mut Schematic, comp_id: &str) {
         }
     }
     for (a, b) in pairs {
+        if crate::hier::is_boundary_pair(schem, &a, &b) {
+            continue;
+        }
         connect_pins_pair(schem, a, b);
     }
 }
@@ -1176,6 +1290,13 @@ pub struct CompactCompSpec {
     /// Keep this component fixed during every later auto-placement.
     #[serde(default)]
     pub locked: bool,
+    /// `module` only: the circuit inside. Its ports become the module pins (port id = pin name,
+    /// `port_side`/`dir` give side and direction); outer nets use `Module.pin`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contents: Option<Box<CompactCircuitSpec>>,
+    /// `module` only: show the contents in place (dashed frame) instead of a box.
+    #[serde(default)]
+    pub expanded: bool,
 }
 
 /// Named pins on each side of a `module` box, listed top-to-bottom (left/right)
@@ -1280,6 +1401,12 @@ pub fn build_schematic_from_spec(spec: &CompactCircuitSpec) -> Result<Schematic,
         if !seen.insert(c.id.as_str()) {
             return Err(format!("Duplicate component id `{}`", c.id));
         }
+        if c.kind != ComponentKind::Module && (c.contents.is_some() || c.expanded) {
+            return Err(format!(
+                "Component `{}`: `contents`/`expanded` are only valid for kind `module`",
+                c.id
+            ));
+        }
         if c.kind != ComponentKind::Module && c.pins.is_some() {
             return Err(format!(
                 "Component `{}`: `pins` is only valid for kind `module`",
@@ -1328,9 +1455,24 @@ pub fn build_schematic_from_spec(spec: &CompactCircuitSpec) -> Result<Schematic,
                 params: BTreeMap::new(),
                 block_pins,
                 locked: c.locked,
+                nest: Default::default(),
             }
         })
         .collect();
+
+    let mut components = components;
+    for cs in &spec.components {
+        let Some(contents) = &cs.contents else {
+            continue;
+        };
+        let sub =
+            build_schematic_from_spec(contents).map_err(|e| format!("Module `{}`: {e}", cs.id))?;
+        let (pins, sub) = module_contents(&cs.id, sub);
+        if let Some(c) = components.iter_mut().find(|c| c.id == cs.id) {
+            c.block_pins = pins;
+            c.nest.sub = Some(Box::new(sub));
+        }
+    }
 
     let mut nets = Vec::with_capacity(spec.nets.len());
     for n in &spec.nets {
@@ -1421,6 +1563,23 @@ pub fn build_schematic_from_spec(spec: &CompactCircuitSpec) -> Result<Schematic,
         auto_place_holding(&mut schem, &held);
     }
 
+    let mut expanded_any = false;
+    for cs in spec.components.iter().filter(|c| c.expanded) {
+        expanded_any |= crate::hier::expand(&mut schem, &cs.id);
+    }
+    if expanded_any {
+        crate::hier::align_modules(&mut schem);
+        // Frames moved things around: line the outer ports up again.
+        let held: std::collections::BTreeSet<String> = schem
+            .components
+            .iter()
+            .filter(|c| c.nest.parent.is_some() || !unplaced.contains(&c.id))
+            .map(|c| c.id.clone())
+            .collect();
+        crate::placer::straighten_ports(&mut schem, &held);
+        crate::hier::sync(&mut schem);
+    }
+
     for pr in &spec.probes {
         let kind_l = pr.kind.to_ascii_lowercase();
         let pk = match kind_l.as_str() {
@@ -1465,6 +1624,61 @@ pub fn build_schematic_from_spec(spec: &CompactCircuitSpec) -> Result<Schematic,
     }
 
     Ok(schem)
+}
+
+/// Turn a built circuit into the stored contents of module `m`: ids get the `m/` prefix, its
+/// ports become the module pins (named by their original ids), and coordinates start at the frame
+/// margin.
+fn module_contents(m: &str, sub: Schematic) -> (Vec<BlockPin>, crate::ir::SubCircuit) {
+    let pid = |id: &str| crate::hier::port_id(m, id);
+    let mut pins = Vec::new();
+    let mut comps = sub.components;
+    for c in comps.iter_mut() {
+        if c.kind == ComponentKind::Port && c.nest.parent.is_none() {
+            let side = match (c.port_side, c.port_dir) {
+                (PortSide::Free, PortDir::Output) => PortSide::Right,
+                (PortSide::Free, _) => PortSide::Left,
+                (s, _) => s,
+            };
+            c.port_side = side;
+            pins.push(BlockPin {
+                name: c.id.clone(),
+                side,
+            });
+        }
+        c.id = pid(&c.id);
+        if let Some(p) = c.nest.parent.as_mut() {
+            *p = pid(p);
+        }
+    }
+    let mut nets = sub.nets;
+    for n in nets.iter_mut() {
+        n.id = pid(&n.id);
+        for p in n.pins.iter_mut() {
+            p.comp = pid(&p.comp);
+        }
+    }
+    let m0 = crate::hier::FRAME_MARGIN;
+    let (mut x0, mut y0) = (i32::MAX, i32::MAX);
+    for c in comps.iter().filter(|c| c.kind != ComponentKind::Port) {
+        x0 = x0.min(c.gx);
+        y0 = y0.min(c.gy);
+    }
+    if x0 == i32::MAX {
+        (x0, y0) = (0, 0);
+    }
+    for c in comps.iter_mut() {
+        c.gx += m0 + 1 - x0;
+        c.gy += m0 - y0;
+    }
+    (
+        pins,
+        crate::ir::SubCircuit {
+            components: comps,
+            nets,
+            size: [0, 0],
+        },
+    )
 }
 
 /// Render a self-contained, CSP-safe interactive HTML widget (zero external CDNs, theme-aware,
@@ -1703,7 +1917,10 @@ mod place_weight_tests {
             })
             .collect();
         assert!(!leaving.is_empty());
-        assert!(leaving.iter().all(|q| q.y == at.y && q.x > at.x), "{leaving:?}");
+        assert!(
+            leaving.iter().all(|q| q.y == at.y && q.x > at.x),
+            "{leaving:?}"
+        );
         let gate_rows: Vec<i32> = ["Mp", "Mn"]
             .iter()
             .filter_map(|id| s.component(id))

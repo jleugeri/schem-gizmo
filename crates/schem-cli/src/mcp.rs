@@ -191,7 +191,9 @@ pub fn mcp_tools_list() -> Vec<JsonValue> {
                                         "bottom": { "type": "array", "items": { "type": "string" } }
                                     }
                                 },
-                                "locked": { "type": "boolean", "description": "Keep fixed during all later auto-placement." }
+                                "locked": { "type": "boolean", "description": "Keep fixed during all later auto-placement." },
+                                "contents": { "type": "object", "description": "For kind 'module': the circuit inside, same shape as this spec ({components, nets}). Its ports become the module pins (port id = pin name; port_side/dir set side and direction); outer nets use \"Module.pin\". Inner ids get the prefix \"Module/\" (e.g. U1/Mn). Exported to SPICE as a .subckt." },
+                                "expanded": { "type": "boolean", "description": "For kind 'module' with contents: draw the contents in place inside a dashed frame (module pins become boundary ports on the frame) instead of a box." }
                             }
                         }
                     },
@@ -244,7 +246,7 @@ pub fn mcp_tools_list() -> Vec<JsonValue> {
         }),
         json!({
             "name": "edit_circuit",
-            "description": "Apply one or more edit operations in order, as a single undo step (e.g. move_comp {id,gx,gy}, set_locked {id,locked}, set_port_side {id,side}, set_port_dir {id,dir: input|output|none}, set_port_symbols {enabled}, set_net_draw {net_id,draw: auto|drawn|virtual}, optimize_cuts {}, straighten_ports {} (slide unlocked ports so their first wire is straight), set_cut_weights {auto_cut?,crossing?,cut?,length?,bend?,min_gain?}, set_place_weights {weights:{name:value},reset?} (auto-placement penalties: wirelength, crossing, pmos_above, drain_align, series_dx, series_dy, area, pair_row, pair_orient, pair_gap, pair_axis, pair_cross, tail_center, supply_row, pin_clash), set_label_side {id,side}, add_net_waypoint {net_id,gx,gy}, set_label_offset {id,offset:[dx,dy]}). Returns a compact summary.",
+            "description": "Apply one or more edit operations in order, as a single undo step (e.g. move_comp {id,gx,gy}, set_locked {id,locked}, set_port_side {id,side}, set_port_dir {id,dir: input|output|none}, set_port_symbols {enabled}, set_net_draw {net_id,draw: auto|drawn|virtual}, optimize_cuts {}, expand_module {id} / collapse_module {id} (show a module's contents in place inside a dashed frame, or fold back to a box; moving parts into/out of a frame moves them into/out of the module, and wires crossing a frame become module pins on that side), fit_module {id} (shrink the frame to its contents), autoplace_module {id} (place a module's contents on their own), straighten_ports {} (slide unlocked ports so their first wire is straight), set_cut_weights {auto_cut?,crossing?,cut?,length?,bend?,min_gain?}, set_place_weights {weights:{name:value},reset?} (auto-placement penalties: wirelength, crossing, pmos_above, drain_align, series_dx, series_dy, area, pair_row, pair_orient, pair_gap, pair_axis, pair_cross, tail_center, supply_row, pin_clash), set_label_side {id,side}, add_net_waypoint {net_id,gx,gy}, set_label_offset {id,offset:[dx,dy]}). Returns a compact summary.",
             "inputSchema": {
                 "type": "object",
                 "required": ["actions"],
@@ -519,6 +521,28 @@ fn circuit_summary(action: &str, schem: &Schematic, session: &McpSession) -> Jso
             }
             if c.locked {
                 v.push_str(" locked");
+            }
+            if let Some(p) = &c.nest.parent {
+                v.push_str(&format!(" in={p}"));
+            }
+            if c.nest.expanded {
+                if let Some(f) = c.nest.frame {
+                    v.push_str(&format!(
+                        " expanded frame=({},{})-({},{})",
+                        f[0], f[1], f[2], f[3]
+                    ));
+                }
+                let pins: Vec<String> = c
+                    .nest
+                    .pin_at
+                    .iter()
+                    .map(|(n, p)| format!("{n}({},{})", p.x, p.y))
+                    .collect();
+                v.push_str(&format!(" | {}", pins.join(" ")));
+                return json!(v);
+            }
+            if c.kind == schem_layout::ComponentKind::Module && c.nest.sub.is_some() {
+                v.push_str(" collapsed");
             }
             if !c.kind.is_port() && !c.kind.is_supply() {
                 v.push_str(&format!(

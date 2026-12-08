@@ -1,6 +1,7 @@
 pub mod api;
 pub mod bench;
 pub mod grid;
+pub mod hier;
 pub mod inspect;
 pub mod ir;
 pub mod lint;
@@ -99,6 +100,7 @@ mod tests {
                     params: Default::default(),
                     block_pins: Vec::new(),
                     locked: false,
+                    nest: Default::default(),
                 },
                 Component {
                     id: "p_l".into(),
@@ -114,6 +116,7 @@ mod tests {
                     params: Default::default(),
                     block_pins: Vec::new(),
                     locked: false,
+                    nest: Default::default(),
                 },
                 Component {
                     id: "p_r".into(),
@@ -129,6 +132,7 @@ mod tests {
                     params: Default::default(),
                     block_pins: Vec::new(),
                     locked: false,
+                    nest: Default::default(),
                 },
                 Component {
                     id: "p_t".into(),
@@ -144,6 +148,7 @@ mod tests {
                     params: Default::default(),
                     block_pins: Vec::new(),
                     locked: false,
+                    nest: Default::default(),
                 },
                 Component {
                     id: "p_b".into(),
@@ -159,6 +164,7 @@ mod tests {
                     params: Default::default(),
                     block_pins: Vec::new(),
                     locked: false,
+                    nest: Default::default(),
                 },
             ],
             nets: vec![
@@ -439,6 +445,7 @@ mod tests {
                     params: Default::default(),
                     block_pins: Vec::new(),
                     locked: false,
+                    nest: Default::default(),
                 },
                 Component {
                     id: "I1".into(),
@@ -454,6 +461,7 @@ mod tests {
                     params: Default::default(),
                     block_pins: Vec::new(),
                     locked: false,
+                    nest: Default::default(),
                 },
                 Component {
                     id: "C1".into(),
@@ -469,6 +477,7 @@ mod tests {
                     params: Default::default(),
                     block_pins: Vec::new(),
                     locked: false,
+                    nest: Default::default(),
                 },
                 Component {
                     id: "CMP1".into(),
@@ -484,6 +493,7 @@ mod tests {
                     params: Default::default(),
                     block_pins: Vec::new(),
                     locked: false,
+                    nest: Default::default(),
                 },
                 Component {
                     id: "G1".into(),
@@ -499,6 +509,7 @@ mod tests {
                     params: Default::default(),
                     block_pins: Vec::new(),
                     locked: false,
+                    nest: Default::default(),
                 },
                 Component {
                     id: "gnd".into(),
@@ -514,6 +525,7 @@ mod tests {
                     params: Default::default(),
                     block_pins: Vec::new(),
                     locked: false,
+                    nest: Default::default(),
                 },
             ],
             nets: vec![

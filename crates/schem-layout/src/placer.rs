@@ -51,12 +51,21 @@ fn any_overlap(schem: &Schematic, skip_idx: usize, x: i32, y: i32) -> bool {
         if w > 0 && h > 0 && rects_overlap((x, y, sw + 1, sh), (c.gx, c.gy, w + 1, h)) {
             return true;
         }
+        // Expanded modules: nothing else may land on their frame.
+        if let Some(f) = c.nest.frame.filter(|_| c.nest.expanded)
+            && rects_overlap(
+                (x - 1, y - 1, sw + 2, sh + 2),
+                (f[0], f[1], f[2] - f[0], f[3] - f[1]),
+            )
+        {
+            return true;
+        }
     }
     false
 }
 
 /// Pins that carry a signal *into* a device (gates, logic inputs, enables).
-fn is_input_pin(kind: ComponentKind, pin: &str) -> bool {
+pub fn is_input_pin(kind: ComponentKind, pin: &str) -> bool {
     if kind.is_mos() {
         return pin == "g";
     }
@@ -70,7 +79,7 @@ fn is_input_pin(kind: ComponentKind, pin: &str) -> bool {
 }
 
 /// Pins that drive a node (drains, collectors, logic/op-amp outputs).
-fn is_output_pin(kind: ComponentKind, pin: &str) -> bool {
+pub fn is_output_pin(kind: ComponentKind, pin: &str) -> bool {
     if kind.is_mos() {
         return pin == "d";
     }
@@ -530,11 +539,7 @@ fn placement_cost(schem: &Schematic, topo: &Topo) -> f32 {
         0.0
     };
 
-    hpwl * w.wirelength
-        + cross_est * w.crossing
-        + stack_penalty
-        + area * w.area
-        + topo.cost(schem)
+    hpwl * w.wirelength + cross_est * w.crossing + stack_penalty + area * w.area + topo.cost(schem)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -705,7 +710,12 @@ impl Topo {
                 .sum::<f32>()
                 * w.supply_row;
         }
-        if let Some(bot) = self.bottom.iter().map(|&i| c[i].gy + c[i].footprint().1).max() {
+        if let Some(bot) = self
+            .bottom
+            .iter()
+            .map(|&i| c[i].gy + c[i].footprint().1)
+            .max()
+        {
             cost += self
                 .bottom
                 .iter()
@@ -743,23 +753,33 @@ pub fn auto_place_holding(schem: &mut Schematic, hold: &BTreeSet<String>) {
         n.cuts.clear();
     }
     place_parts(schem, hold);
-    let held: BTreeSet<String> = schem
+    crate::hier::align_modules(schem);
+    let keep: BTreeSet<String> = schem
         .components
         .iter()
         .filter(|c| c.locked || hold.contains(&c.id))
         .map(|c| c.id.clone())
         .collect();
+    crate::hier::evict_from_frames(schem, &keep);
+    let held: BTreeSet<String> = schem
+        .components
+        .iter()
+        .filter(|c| c.locked || hold.contains(&c.id) || c.nest.parent.is_some())
+        .map(|c| c.id.clone())
+        .collect();
     straighten_ports(schem, &held);
+    crate::hier::sync(schem);
     if schem.options.cut_weights.auto_cut {
         crate::routing::cuts::optimize_cuts(schem);
     }
 }
 
 fn place_parts(schem: &mut Schematic, hold: &BTreeSet<String>) {
+    // Expanded modules keep their contents where they are (`autoplace_module` places those).
     let held: BTreeSet<String> = schem
         .components
         .iter()
-        .filter(|c| c.locked || hold.contains(&c.id))
+        .filter(|c| c.locked || hold.contains(&c.id) || c.nest.parent.is_some() || c.nest.expanded)
         .map(|c| c.id.clone())
         .collect();
 
@@ -1009,14 +1029,13 @@ fn place_parts(schem: &mut Schematic, hold: &BTreeSet<String>) {
     }
 }
 
-
 /// Slide ports along their side so the wire to the nearest device pin on their net runs straight
 /// (no bend), where the new spot is free and the straight run crosses no other part. Ports in
 /// `held` or locked stay. Returns how many ports moved.
 pub fn straighten_ports(schem: &mut Schematic, held: &BTreeSet<String>) -> usize {
     use crate::ir::GridPoint;
     use crate::symbols::all_component_pins;
-    const MAX_SHIFT: i32 = 8;
+    const MAX_SHIFT: i32 = 16;
     let mut moved = 0;
     let ports: Vec<usize> = (0..schem.components.len())
         .filter(|&i| {
@@ -1046,7 +1065,10 @@ pub fn straighten_ports(schem: &mut Schematic, held: &BTreeSet<String>) -> usize
             if c.id == port.id || c.kind.is_port() || c.kind.is_supply() {
                 continue;
             }
-            if let Some((_, p)) = all_component_pins(c).into_iter().find(|(n, _)| *n == pr.pin) {
+            if let Some((_, p)) = all_component_pins(c)
+                .into_iter()
+                .find(|(n, _)| *n == pr.pin)
+            {
                 targets.push((c.id.clone(), p));
             }
         }
@@ -1102,7 +1124,10 @@ pub fn straighten_ports(schem: &mut Schematic, held: &BTreeSet<String>) -> usize
             }
             true
         };
-        let pick = targets.iter().map(|(_, t)| ab(*t)).find(|&(ta, tb)| ok(tb, ta));
+        let pick = targets
+            .iter()
+            .map(|(_, t)| ab(*t))
+            .find(|&(ta, tb)| ok(tb, ta));
         if let Some((_, nb)) = pick {
             let c = &mut schem.components[i];
             if vertical {

@@ -265,6 +265,12 @@ pub fn route_schematic(schem: &Schematic) -> RoutedSchematic {
         min_gy = min_gy.min(c.gy);
         max_gx = max_gx.max(c.gx + w);
         max_gy = max_gy.max(c.gy + h);
+        if let Some(f) = c.nest.frame.filter(|_| c.nest.expanded) {
+            min_gx = min_gx.min(f[0]);
+            min_gy = min_gy.min(f[1]);
+            max_gx = max_gx.max(f[2]);
+            max_gy = max_gy.max(f[3]);
+        }
         for (_, pt) in all_component_pins(c) {
             min_gx = min_gx.min(pt.x);
             min_gy = min_gy.min(pt.y);
@@ -301,6 +307,7 @@ pub fn route_schematic(schem: &Schematic) -> RoutedSchematic {
 
     let mut policies = build_edge_policies(&schem.components, &pin_to_net);
     crate::symbols::port_entry_policies(&schem.components, &schem.options, &mut policies);
+    crate::hier::frame_policies(schem, &mut policies);
     let default_cap = schem.options.default_channel_cap.max(1);
 
     // One routing task per drawn part of each net.
