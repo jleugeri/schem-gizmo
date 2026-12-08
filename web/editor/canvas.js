@@ -216,7 +216,14 @@ function buildHtmlLabelsOverlay(svg, overlay) {
     valSpan.className = 'probe-val';
     valSpan.textContent = readout;
     if (probeId) state.probeValMirrors.set(`probe-${probeId}-val`, valSpan);
-    box.append(texSpan, valSpan);
+    if (probeId && readout !== '') {
+      const eq = document.createElement('span');
+      eq.className = 'probe-eq';
+      eq.textContent = '=';
+      box.append(texSpan, eq, valSpan);
+    } else {
+      box.append(texSpan, valSpan);
+    }
     item.appendChild(box);
     overlay.appendChild(item);
 

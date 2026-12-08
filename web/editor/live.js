@@ -400,7 +400,7 @@ function applySignalValues() {
 
 // Glow opacity along the voltage ramp, matching the probe keyframes (svg_emit.rs).
 function glowOpacity(v) {
-  const c = [-0.25, 0, 0.5, 1, 1.25], o = [0.85, 0.48, 0.18, 0.52, 0.88];
+  const c = [-0.25, 0, 0.5, 1, 1.25], o = [0.75, 0.55, 0.45, 0.55, 0.75];
   if (v <= c[0]) return o[0];
   for (let i = 0; i < c.length - 1; i++) {
     if (v <= c[i + 1]) return o[i] + (o[i + 1] - o[i]) * (v - c[i]) / (c[i + 1] - c[i]);

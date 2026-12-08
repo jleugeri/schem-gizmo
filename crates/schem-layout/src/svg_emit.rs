@@ -1143,7 +1143,7 @@ pub fn render_svg_with_mode(
         let _ = writeln!(
             svg,
             r##"    <g id="probe-{pid}-label-group" class="probe-item schem-probe-label{kind_cls}" data-probe="{pid}" data-probe-kind="{kind_str}" {t_attrs} data-anchor-x="{ax:.2}" data-anchor-y="{ay:.2}" data-offset-x="{ox_l:.2}" data-offset-y="{oy_l:.2}" data-label-x="{lx:.2}" data-label-y="{ly:.2}" data-tex="{tex}" data-html="{html}" data-readout="{default_readout}">
-      <text x="{lx:.2}" y="{ly:.2}" text-anchor="middle" dominant-baseline="central" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#334155"><tspan>{arrow_prefix}</tspan>{plain}<tspan{val_dy}> </tspan><tspan id="probe-{pid}-val">{default_readout}</tspan></text>
+      <text x="{lx:.2}" y="{ly:.2}" text-anchor="middle" dominant-baseline="central" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#334155"><tspan>{arrow_prefix}</tspan>{plain}<tspan{val_dy}> = </tspan><tspan id="probe-{pid}-val">{default_readout}</tspan></text>
     </g>"##,
             ox_l = offset[0],
             oy_l = offset[1],
@@ -1274,11 +1274,11 @@ pub fn generate_keyframes_json(schem: &Schematic, routed: &RoutedSchematic) -> J
                 let colors = [
                     serde_json::json!([0.263, 0.220, 0.792, 1.0]),
                     serde_json::json!([0.145, 0.388, 0.922, 1.0]),
-                    serde_json::json!([0.392, 0.455, 0.545, 1.0]),
+                    serde_json::json!([0.545, 0.361, 0.965, 1.0]),
                     serde_json::json!([0.918, 0.345, 0.047, 1.0]),
-                    serde_json::json!([0.859, 0.153, 0.467, 1.0]),
+                    serde_json::json!([0.725, 0.071, 0.102, 1.0]),
                 ];
-                let glow_ops = [0.85, 0.48, 0.18, 0.52, 0.88];
+                let glow_ops = [0.75, 0.55, 0.45, 0.55, 0.75];
                 let coords = [-0.25f32, 0.0, 0.5, 1.0, 1.25];
                 let names = ["under", "low", "mid", "high", "over"];
 
