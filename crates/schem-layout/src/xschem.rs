@@ -525,6 +525,7 @@ pub fn import_xschem(sch_text: &str, slug: &str, name: &str) -> Result<Schematic
         components,
         nets,
         probes: Vec::new(),
+        notes: Vec::new(),
         options: RenderOptions::default(),
     };
     schem.apply_supply_alignment();

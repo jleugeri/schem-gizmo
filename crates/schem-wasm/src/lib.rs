@@ -142,8 +142,7 @@ impl SchemSession {
         name: &str,
         show_grid: bool,
     ) -> Result<String, JsValue> {
-        let schem =
-            import_xschem(content, slug, name).map_err(|e| JsValue::from_str(&e))?;
+        let schem = import_xschem(content, slug, name).map_err(|e| JsValue::from_str(&e))?;
         self.history
             .record_before_change(self.current.clone(), schem.clone());
         self.current = schem;
@@ -157,8 +156,7 @@ impl SchemSession {
         name: &str,
         show_grid: bool,
     ) -> Result<String, JsValue> {
-        let schem =
-            import_spice(content, slug, name).map_err(|e| JsValue::from_str(&e))?;
+        let schem = import_spice(content, slug, name).map_err(|e| JsValue::from_str(&e))?;
         self.history
             .record_before_change(self.current.clone(), schem.clone());
         self.current = schem;

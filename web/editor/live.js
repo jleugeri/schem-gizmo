@@ -27,20 +27,8 @@ function drawIssueAndNoteMarkers(svg) {
     c.appendChild(t);
     g.appendChild(c);
   });
-  (state.notes || []).forEach((n) => {
-    const [x, y] = gridToSvg(n.gx, n.gy);
-    const m = document.createElementNS(SVG_NS, 'g');
-    m.setAttribute('class', 'note-marker');
-    m.setAttribute('transform', `translate(${x},${y})`);
-    m.innerHTML = `<rect x="-8" y="-20" width="16" height="14" rx="3" fill="${n.resolved ? '#16a34a' : '#7c3aed'}" opacity="0.9"/>`
-      + `<text x="0" y="-10" text-anchor="middle" font-size="9" font-family="ui-monospace,monospace" fill="#fff">${n.id}</text>`
-      + `<circle r="2.5" fill="${n.resolved ? '#16a34a' : '#7c3aed'}"/>`;
-    const t = document.createElementNS(SVG_NS, 'title');
-    t.textContent = `Note ${n.id}: ${n.text}` + (n.resolved ? `\n✓ ${n.reply || 'resolved'}` : '');
-    m.appendChild(t);
-    g.appendChild(m);
-  });
   svg.appendChild(g);
+  renderNoteOverlay();
   renderIssuesAndNotes();
 }
 
@@ -68,8 +56,8 @@ function renderIssuesAndNotes() {
   }
   const nl = $('notesList');
   if (nl) {
-    const notes = state.notes || [];
-    nl.innerHTML = notes.length ? '<div class="prop-label" style="margin-bottom:4px">Notes for Claude</div>' : '';
+    const notes = allNotes();
+    nl.innerHTML = notes.length ? '<div class="prop-label" style="margin-bottom:4px">Notes</div>' : '';
     // Notes scroll in a small box instead of pushing the rest of the sidebar down.
     const box = document.createElement('div');
     box.className = 'notes-scroll';
@@ -77,8 +65,17 @@ function renderIssuesAndNotes() {
     notes.forEach((n) => {
       const row = document.createElement('div');
       row.className = 'issue-row';
-      row.innerHTML = `<span class="sev ${n.resolved ? 'info' : 'warn'}">#${n.id}</span>${escapeHtml(n.text)}`
+      row.className = 'issue-row note-row' + (noteLevel(n) >= 0.5 ? ' on' : '') + (noteVisible(n) ? '' : ' gone');
+      row.innerHTML = `<span class="sev ${n.resolved ? 'info' : 'warn'}">#${n.id}</span><span class="note-row-text">${noteTextHtml(n.text)}</span>`
+        + `<button type="button" class="note-row-del" title="Delete note ${n.id}">×</button>`
         + (n.resolved ? `<div class="muted">✓ ${escapeHtml(n.reply || 'resolved')}</div>` : '');
+      row.title = 'Click to open this note';
+      row.addEventListener('click', () => { setNoteLevel(n, 1); renderIssuesAndNotes(); });
+      row.querySelector('.note-row-del').addEventListener('click', async (ev) => {
+        ev.stopPropagation();
+        try { await apiPost('/api/notes/delete', { id: n.id }); refreshNotes(); }
+        catch (e) { showToast(`Delete failed: ${e.message}`); }
+      });
       box.appendChild(row);
     });
   }
@@ -90,6 +87,7 @@ async function refreshNotes() {
     const r = await fetch('/api/notes');
     if (!r.ok) return;
     state.notes = (await r.json()).notes || [];
+    if (state.schematic) state.schematic.notes = state.notes;
     const svg = document.querySelector('#svgHost svg');
     if (svg) drawIssueAndNoteMarkers(svg);
   } catch (_) {}
@@ -235,6 +233,11 @@ function setupLiveFeatures() {
   });
   host.addEventListener('pointerleave', () => { $('coordFooter').textContent = ''; });
 
+  // Hover readout: the voltage of a probed wire, the current of a probed pin. Hit-tested
+  // geometrically because preview mode turns pointer events off on wires and pins.
+  host.addEventListener('pointermove', (ev) => showHoverReadout(ev));
+  host.addEventListener('pointerleave', () => hideHoverReadout());
+
   // Note tool: capture the click before any other handler.
   host.addEventListener('pointerdown', async (ev) => {
     if (!state.noteMode || ev.button !== 0) return;
@@ -356,12 +359,18 @@ function applySignalValues() {
   const kf = state.keyframes || { base: {}, keys: {} };
   const { vals } = effectiveValues();
   applyKeyframesToSvg(svg, kf, vals, state.animPhase, state.probeValMirrors);
+  updateNoteLevels();
 
   // Tint the wires of every net that has a value (directly or through an alias) and give
   // nets without their own voltage-probe overlay the same glow the probes draw.
-  const probedNets = new Set((state.schematic?.probes || [])
+  // A voltage probe's overlay (svg_emit.rs) covers every net joined to it through module ports.
+  const probedNets = new Set();
+  const probeRoots = new Set((state.schematic?.probes || [])
     .filter((p) => p.kind?.type === 'voltage' && p.show_path_effect)
     .map((p) => p.kind.net_id));
+  for (const g of netAliasGroups()) {
+    if (g.some((n) => probeRoots.has(n.id))) g.forEach((n) => probedNets.add(n.id));
+  }
   const glowFilter = ensureGlowFilter(svg);
   (state.schematic?.nets || []).forEach((net) => {
     const netEl = svg.querySelector(`.schem-net[data-net="${CSS.escape(net.id)}"]`);
@@ -408,20 +417,270 @@ function glowOpacity(v) {
   return o[o.length - 1];
 }
 
-// The blur filter probes use; added to <defs> when the SVG has no voltage probe of its own.
+// The blur filter probes use, in user space (a percentage region of a straight wire's
+// zero-height bbox is empty). Added or fixed up when the SVG lacks a usable one.
 function ensureGlowFilter(svg) {
-  if (svg.querySelector('#schem-v-glow')) return true;
   const ns = 'http://www.w3.org/2000/svg';
-  let defs = svg.querySelector('defs');
-  if (!defs) { defs = document.createElementNS(ns, 'defs'); svg.prepend(defs); }
-  const f = document.createElementNS(ns, 'filter');
-  f.setAttribute('id', 'schem-v-glow');
-  for (const [k, v] of [['x', '-30%'], ['y', '-30%'], ['width', '160%'], ['height', '160%']]) f.setAttribute(k, v);
-  const b = document.createElementNS(ns, 'feGaussianBlur');
-  b.setAttribute('stdDeviation', '2.8');
-  f.appendChild(b);
-  defs.appendChild(f);
+  let f = svg.querySelector('#schem-v-glow');
+  if (!f) {
+    let defs = svg.querySelector('defs');
+    if (!defs) { defs = document.createElementNS(ns, 'defs'); svg.prepend(defs); }
+    f = document.createElementNS(ns, 'filter');
+    f.setAttribute('id', 'schem-v-glow');
+    const b = document.createElementNS(ns, 'feGaussianBlur');
+    b.setAttribute('stdDeviation', '2.8');
+    f.appendChild(b);
+    defs.appendChild(f);
+  }
+  if (f.getAttribute('filterUnits') !== 'userSpaceOnUse') {
+    const vb = svg.viewBox?.baseVal;
+    f.setAttribute('filterUnits', 'userSpaceOnUse');
+    f.setAttribute('x', String(vb ? vb.x : 0));
+    f.setAttribute('y', String(vb ? vb.y : 0));
+    f.setAttribute('width', String(vb ? vb.width : 1e5));
+    f.setAttribute('height', String(vb ? vb.height : 1e5));
+  }
   return true;
+}
+
+function hoverTipEl() {
+  let el = document.getElementById('hoverReadout');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'hoverReadout';
+    el.className = 'hover-readout hidden';
+    document.body.appendChild(el);
+  }
+  return el;
+}
+function hideHoverReadout() {
+  hoverTipEl().classList.add('hidden');
+}
+
+function fmtReadout(v) {
+  if (v === undefined) return '–';
+  return isFloating(v) ? 'Z' : Number(v).toFixed(2);
+}
+
+function texHtml(tex) {
+  try { if (window.katex) return window.katex.renderToString(tex, { throwOnError: false }); } catch (_) {}
+  return tex;
+}
+
+// What is under the cursor: { kind: 'pin', comp, pin } or { kind: 'net', netId } or null.
+function hoverTarget(svg, ev) {
+  for (const el of svg.querySelectorAll('.schem-pin-hit')) {
+    const r = el.getBoundingClientRect();
+    if (ev.clientX >= r.left - 2 && ev.clientX <= r.right + 2 && ev.clientY >= r.top - 2 && ev.clientY <= r.bottom + 2) {
+      return { kind: 'pin', comp: el.getAttribute('data-comp'), pin: el.getAttribute('data-pin') };
+    }
+  }
+  const ctm = svg.getScreenCTM();
+  if (!ctm) return null;
+  const pt = new DOMPoint(ev.clientX, ev.clientY).matrixTransform(ctm.inverse());
+  const tol = 7 / (ctm.a || 1);
+  let best = null, bestD = tol;
+  for (const netEl of svg.querySelectorAll('.schem-net')) {
+    for (const w of netEl.querySelectorAll('.schem-wire')) {
+      const nums = (w.getAttribute('d') || '').match(/[MLml]|-?[\d.]+/g) || [];
+      let prev = null, i = 0;
+      while (i < nums.length) {
+        const cmd = nums[i++];
+        if (!'MLml'.includes(cmd)) break; // arcs (bridge hops): skip the rest of this path
+        const x = parseFloat(nums[i++]), y = parseFloat(nums[i++]);
+        if (cmd === 'L' && prev) {
+          const dx = x - prev[0], dy = y - prev[1];
+          const len2 = dx * dx + dy * dy || 1;
+          const t = Math.max(0, Math.min(1, ((pt.x - prev[0]) * dx + (pt.y - prev[1]) * dy) / len2));
+          const d = Math.hypot(pt.x - (prev[0] + t * dx), pt.y - (prev[1] + t * dy));
+          if (d < bestD) { bestD = d; best = netEl.getAttribute('data-net'); }
+        }
+        prev = [x, y];
+      }
+    }
+  }
+  return best ? { kind: 'net', netId: best } : null;
+}
+
+function showHoverReadout(ev) {
+  if (document.querySelector('.note-dragging')) return;
+  const tip = hoverTipEl();
+  const svg = $('svgHost')?.querySelector('svg');
+  const schem = state.schematic;
+  if (ev.target.closest && ev.target.closest('.note-pin, .note-bubble')) { tip.classList.add('hidden'); return; }
+  const tgt = svg && schem ? hoverTarget(svg, ev) : null;
+  let html = null;
+  if (tgt && tgt.kind === 'pin') {
+    const pr = (schem.probes || []).find((p) => p.kind?.type === 'current' && p.kind.comp_id === tgt.comp
+      && (p.kind.pin === tgt.pin || p.kind.pin === 'thru'));
+    if (pr) {
+      const key = pr.kind.pin === 'thru' ? `i(${pr.kind.comp_id})` : `i(${pr.kind.comp_id}:${pr.kind.pin})`;
+      const label = pr.label_tex ? texHtml(pr.label_tex) : `I(${tgt.comp}.${tgt.pin})`;
+      html = `${label} = ${fmtReadout(state.values?.[key])}`;
+    }
+  } else if (tgt && tgt.kind === 'net') {
+    const group = netAliasGroups().find((g) => g.some((n) => n.id === tgt.netId)) || [];
+    const ids = new Set(group.map((n) => n.id));
+    const pr = (schem.probes || []).find((p) => p.kind?.type === 'voltage' && ids.has(p.kind.net_id));
+    if (pr) {
+      const { vals } = effectiveValues();
+      const net = group.find((n) => n.id === tgt.netId);
+      const v = vals[`v(${netKeyName(net)})`];
+      const label = pr.label_tex ? texHtml(pr.label_tex) : `V(${netKeyName(net)})`;
+      html = `${label} = ${fmtReadout(v)}`;
+    }
+  }
+  if (!html) { tip.classList.add('hidden'); return; }
+  tip.innerHTML = html;
+  tip.style.left = `${ev.clientX + 14}px`;
+  tip.style.top = `${ev.clientY + 12}px`;
+  tip.classList.remove('hidden');
+}
+
+// ---- Notes: HTML overlay above every label (KaTeX included) -----------------------------
+// Two signals per note: `note(<id>)` makes it appear (>= 0.5) or vanish, and
+// `note(<id>):active` opens it (pulsing marker + bubble) or leaves a subdued "?!" marker whose
+// bubble only peeks out on hover. Values come from the live signal values (Claude, a step,
+// the × button) or else the note's saved defaults.
+// Notes live in the circuit; /api/notes only refreshes them between circuit reloads.
+function allNotes() {
+  return state.schematic?.notes || state.notes || [];
+}
+function noteSignal(k, dflt) {
+  const v = state.values?.[k];
+  return (typeof v === 'number' && !isNaN(v)) ? v : (dflt ? 1 : 0);
+}
+function noteLevel(n) { return noteSignal(`note(${n.id}):active`, n.active); }
+function noteVisible(n) { return noteSignal(`note(${n.id})`, n.visible !== false) >= 0.5; }
+
+function noteTextHtml(text) {
+  // Plain text with inline $...$ math.
+  return String(text).split(/(\$[^$]+\$)/g).map((part) => (
+    part.length > 2 && part.startsWith('$') && part.endsWith('$')
+      ? texHtml(part.slice(1, -1))
+      : escapeHtml(part).replace(/\n/g, '<br>')
+  )).join('');
+}
+
+function setNoteLevel(n, v) {
+  const k = `note(${n.id}):active`;
+  state.values = { ...(state.values || {}), [k]: v };
+  updateNoteLevels();
+  renderSignalPanel();
+  pushValuesToServer({ values: { [k]: v } }, true);
+}
+
+function renderNoteOverlay() {
+  const overlay = $('htmlLabelsOverlay');
+  const svg = $('svgHost')?.querySelector('svg');
+  if (!overlay || !svg || !state.svgMeta) return;
+  overlay.querySelector('#noteOverlay')?.remove();
+  const layer = document.createElement('div');
+  layer.id = 'noteOverlay';
+  // Markers first, every bubble (with its leader line) after: an open bubble covers markers.
+  const pinLayer = document.createElement('div');
+  const bubLayer = document.createElement('div');
+  layer.append(pinLayer, bubLayer);
+  overlay.appendChild(layer);
+  const { vbW, vbH } = state.svgMeta;
+  allNotes().filter((n) => !n.resolved).forEach((n) => {
+    const [x, y] = gridToSvg(n.gx, n.gy);
+    const place = (el) => {
+      el.style.left = `${(x / vbW) * 100}%`;
+      el.style.top = `${(y / vbH) * 100}%`;
+    };
+    const pin = document.createElement('div');
+    pin.className = 'note-pin';
+    pin.dataset.noteId = String(n.id);
+    pin.innerHTML = '<span class="note-idle">?!</span><span class="note-ring"></span><span class="note-core"></span><span class="note-dot"></span>';
+    place(pin);
+    const bub = document.createElement('div');
+    bub.className = 'note-bubble'
+      + (x / vbW > 0.62 ? ' left' : '')
+      + (y / vbH < 0.22 ? ' below' : '');
+    bub.dataset.noteId = String(n.id);
+    bub.innerHTML = `<button type="button" class="note-x" title="Close">×</button><div class="note-text">${noteTextHtml(n.text)}</div>`;
+    place(bub);
+    // Leader from the marker's rim to the bubble corner (which hides its inner end).
+    const sx = bub.classList.contains('left') ? -1 : 1;
+    const sy = bub.classList.contains('below') ? 1 : -1;
+    const ex = sx * 37, ey = sy * 31, len = Math.hypot(ex, ey), r = 9.5;
+    const lead = document.createElementNS(SVG_NS, 'svg');
+    lead.setAttribute('class', 'note-leader');
+    lead.dataset.noteId = String(n.id);
+    lead.innerHTML = `<line x1="${(ex / len) * r}" y1="${(ey / len) * r}" x2="${ex}" y2="${ey}"/>`;
+    place(lead);
+    pinLayer.append(pin);
+    bubLayer.append(lead, bub);
+
+    // Hover peeks at a closed note.
+    let peekTimer = null;
+    const peek = (on) => {
+      clearTimeout(peekTimer);
+      if (on && noteLevel(n) < 0.5) bub.classList.add('peek');
+      else peekTimer = setTimeout(() => bub.classList.remove('peek'), 250);
+    };
+    pin.addEventListener('pointerenter', () => peek(true));
+    pin.addEventListener('pointerleave', () => peek(false));
+    bub.addEventListener('pointerenter', () => peek(true));
+    bub.addEventListener('pointerleave', () => peek(false));
+    bub.querySelector('.note-x').addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      bub.classList.remove('peek');
+      setNoteLevel(n, 0);
+    });
+    bub.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+
+    // Drag moves the note (snapped to the grid); a plain click opens / closes it.
+    pin.addEventListener('pointerdown', (ev) => {
+      if (ev.button !== 0 || backend.mode === 'wasm') return;
+      ev.stopPropagation();
+      ev.preventDefault();
+      const start = svgPointFromEvent(svg, ev);
+      let moved = false;
+      let cell = [n.gx, n.gy];
+      const onMove = (me) => {
+        const p = svgPointFromEvent(svg, me);
+        if (!moved && Math.hypot(p.x - start.x, p.y - start.y) < 3) return;
+        if (!moved) { moved = true; pin.classList.add('dragging'); bub.classList.add('dragging'); lead.classList.add('dragging'); hideHoverReadout(); }
+        cell = svgToGrid(x + p.x - start.x, y + p.y - start.y);
+        const [sx, sy] = gridToSvg(cell[0], cell[1]);
+        for (const el of [pin, bub, lead]) {
+          el.style.left = `${(sx / vbW) * 100}%`;
+          el.style.top = `${(sy / vbH) * 100}%`;
+        }
+      };
+      const onUp = async () => {
+        window.removeEventListener('pointermove', onMove, true);
+        window.removeEventListener('pointerup', onUp, true);
+        pin.classList.remove('dragging');
+        bub.classList.remove('dragging');
+        lead.classList.remove('dragging');
+        if (!moved) { bub.classList.remove('peek'); if (noteLevel(n) < 0.5) setNoteLevel(n, 1); return; }
+        if (cell[0] === n.gx && cell[1] === n.gy) return;
+        try {
+          await apiPost('/api/notes/move', { id: n.id, gx: cell[0], gy: cell[1] });
+        } catch (e) { showToast(`Move failed: ${e.message}`); }
+        refreshNotes();
+      };
+      window.addEventListener('pointermove', onMove, true);
+      window.addEventListener('pointerup', onUp, true);
+    });
+  });
+  updateNoteLevels();
+}
+
+function updateNoteLevels() {
+  const layer = document.getElementById('noteOverlay');
+  if (!layer) return;
+  for (const n of allNotes()) {
+    const on = noteLevel(n) >= 0.5;
+    const gone = !noteVisible(n);
+    layer.querySelectorAll(`[data-note-id="${n.id}"]`).forEach((el) => {
+      el.classList.toggle('on', on);
+      el.classList.toggle('gone', gone);
+    });
+  }
 }
 
 let pushTimer = null;
@@ -506,7 +765,10 @@ function renderSignalPanel() {
     const lo = stops ? stops[0].coord : (k.startsWith('i(') ? -1 : 0);
     const hi = stops ? stops[stops.length - 1].coord : 1;
     const isCurrent = k.startsWith('i(');
-    const v0 = (k in state.values) ? state.values[k] : 0;
+    const noteM = /^note\((\d+)\)(:active)?$/.exec(k);
+    const noteDef = noteM && allNotes().find((n) => String(n.id) === noteM[1]);
+    const noteDflt = noteDef ? (noteM[2] ? noteLevel(noteDef) : (noteVisible(noteDef) ? 1 : 0)) : 0;
+    const v0 = (k in state.values) ? state.values[k] : noteDflt;
     const isVoltage = k.startsWith('v(');
     const fmt = (val) => (isFloating(val) ? 'Z' : Number(val).toFixed(2));
     const lvl = (val) => (isFloating(val) ? 'Z' : (val >= 0.5 ? '1' : '0'));
@@ -544,7 +806,7 @@ function renderSignalPanel() {
     };
 
     tgl.addEventListener('click', () => {
-      const cur = state.values[k] ?? 0;
+      const cur = state.values[k] ?? v0;
       const next = isCurrent ? 0
         : isFloating(cur) ? 0
         : cur >= 0.5 ? (isVoltage ? null : 0)

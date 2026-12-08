@@ -456,7 +456,6 @@ body.preview-mode #stageViewport.note-mode #svgHost .schem-net { pointer-events:
 .signal-toggle.z { background: #f3f4f6; color: #6b7280; border-color: #9ca3af; border-style: dashed; }
 .signal-val { min-width: 34px; text-align: right; color: var(--muted); font-size: 11px; }
 .issue-marker { pointer-events: auto; cursor: help; }
-.note-marker { pointer-events: auto; cursor: help; }
 .notes-scroll {
   max-height: 132px;
   overflow-y: auto;
@@ -634,3 +633,87 @@ body.preview-mode #stageViewport.note-mode #svgHost .schem-net { pointer-events:
   z-index: 50;
 }
 .toast.show { opacity: 1; }
+
+/* Hover readout for probed wires (voltage) and pins (current). */
+.hover-readout {
+  position: fixed;
+  z-index: 60;
+  pointer-events: none;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.14);
+  font-family: var(--mono);
+  font-size: 12px;
+  color: #334155;
+  white-space: nowrap;
+}
+.hover-readout.hidden { display: none; }
+
+.sev.claude { background: #fff7ed; color: #c2410c; }
+
+/* Notes: HTML overlay above every label. */
+#svgHost #notes-layer { display: none; }
+#noteOverlay { position: absolute; inset: 0; pointer-events: none; z-index: 20; }
+#noteOverlay > div { position: absolute; inset: 0; pointer-events: none; }
+.note-pin {
+  position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px;
+  pointer-events: auto; cursor: pointer; touch-action: none;
+}
+.note-pin.dragging { cursor: grabbing; }
+.note-pin .note-idle {
+  position: absolute; inset: 1px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(255, 255, 255, 0.5); border: 1.2px solid #a3acb9; color: #6b7482;
+  font: 700 8.5px/1 ui-sans-serif, system-ui, sans-serif; letter-spacing: -0.02em;
+  transition: opacity 0.2s, transform 0.2s;
+}
+.note-pin:hover .note-idle { transform: scale(1.1); border-color: #64748b; }
+.note-pin .note-dot, .note-pin .note-ring, .note-pin .note-core { position: absolute; border-radius: 50%; opacity: 0; transition: opacity 0.2s; }
+.note-pin .note-core { inset: 1px; background: rgba(255, 255, 255, 0.5); border: 1.6px solid #dc2626; }
+.note-pin .note-dot { left: 6.4px; top: 6.4px; width: 5.2px; height: 5.2px; background: #dc2626; }
+.note-pin .note-ring { inset: 0; border: 2px solid #dc2626; }
+.note-pin.on .note-idle { opacity: 0; }
+.note-pin.on .note-dot, .note-pin.on .note-core { opacity: 1; }
+.note-pin.on .note-ring { opacity: 1; animation: note-ring-pulse 1.6s ease-out infinite; }
+.note-pin.dragging .note-ring { animation: none; }
+@keyframes note-ring-pulse { 0% { transform: scale(0.55); opacity: 0.9; } 100% { transform: scale(1.9); opacity: 0; } }
+.note-leader { position: absolute; width: 1px; height: 1px; overflow: visible; pointer-events: none; opacity: 0; transition: opacity 0.18s; }
+.note-leader line { stroke: #dc2626; stroke-width: 1.6; stroke-linecap: round; }
+.note-leader.on { opacity: 1; }
+.note-leader.dragging { opacity: 0.6; transition: none; }
+.note-bubble {
+  position: absolute; width: max-content; max-width: 260px;
+  transform: translate(28px, calc(-100% - 22px));
+  background: #fff; border-radius: 9px; border: 1.6px solid transparent;
+  box-shadow: 0 10px 34px rgba(15, 23, 42, 0.22), 0 2px 8px rgba(15, 23, 42, 0.08);
+  padding: 9px 28px 9px 12px;
+  font: 12px/1.45 ui-sans-serif, system-ui, sans-serif; color: #1e293b;
+  white-space: normal; pointer-events: none; opacity: 0; transition: opacity 0.18s;
+}
+.note-bubble.left { transform: translate(calc(-100% - 28px), calc(-100% - 22px)); }
+.note-bubble.below { transform: translate(28px, 22px); }
+.note-bubble.left.below { transform: translate(calc(-100% - 28px), 22px); }
+.note-bubble.on { border-color: #dc2626; }
+.note-bubble.on, .note-bubble.peek { opacity: 1; pointer-events: auto; }
+.note-bubble.dragging { opacity: 0.6; transition: none; }
+.note-bubble .note-x {
+  position: absolute; top: 4px; right: 4px; width: 20px; height: 20px; padding: 0;
+  border: none; border-radius: 50%; background: transparent; color: #94a3b8;
+  font: 15px/20px ui-sans-serif, system-ui, sans-serif; cursor: pointer;
+}
+.note-bubble .note-x:hover { background: #f1f5f9; color: #334155; }
+.note-bubble:not(.on) .note-x { visibility: hidden; }
+.note-bubble .katex { font-size: 1.05em; }
+.note-row { cursor: pointer; position: relative; padding-right: 22px; }
+.note-row.on .sev { background: #fee2e2; color: #b91c1c; }
+.note-row .note-row-del {
+  position: absolute; right: 2px; top: 2px; border: none; background: transparent;
+  color: #94a3b8; font-size: 14px; cursor: pointer; padding: 0 4px;
+}
+.note-row .note-row-del:hover { color: #b91c1c; }
+/* A note switched off by `note(<id>)`: gone in preview, a faint ghost while editing. */
+body.preview-mode .note-pin.gone, .note-bubble.gone, .note-leader.gone { display: none; }
+body:not(.preview-mode) .note-pin.gone { opacity: 0.3; }
+.note-row.gone .note-row-text { opacity: 0.5; }

@@ -24,7 +24,7 @@ pub use api::{
 pub use grid::{PixelOccupancyGrid, is_footprint_free, nearest_legal_pos};
 pub use ir::{
     BlockPin, BusSpec, Component, ComponentKind, CrossingStyle, CutWeights, GridPoint, GridSegment,
-    Net, NetDraw, NetRoute, PinRef, PlaceWeights, PortDir, PortSide, Probe, ProbeKind,
+    Net, NetDraw, NetRoute, Note, PinRef, PlaceWeights, PortDir, PortSide, Probe, ProbeKind,
     RenderOptions, Schematic,
 };
 pub use lint::{LayoutIssue, check_layout};
@@ -199,6 +199,7 @@ mod tests {
                 },
             ],
             probes: Vec::new(),
+            notes: Vec::new(),
             options: RenderOptions::default(),
         };
 
@@ -593,6 +594,7 @@ mod tests {
                 },
             ],
             probes: Vec::new(),
+            notes: Vec::new(),
             options: RenderOptions::default(),
         };
 

@@ -644,8 +644,9 @@ mod parity_tests {
                 ("GET", "/api/values") => Some("get_values"),
                 ("POST", "/api/values") => Some("set_values"),
                 ("GET", "/api/notes") => Some("get_notes"),
-                ("POST", "/api/notes") => None,
+                ("POST", "/api/notes") | ("POST", "/api/notes/move") => Some("add_note"),
                 ("POST", "/api/notes/resolve") => Some("resolve_note"),
+                ("POST", "/api/notes/clear") | ("POST", "/api/notes/delete") => Some("clear_notes"),
                 (m, r) => panic!("Unmapped HTTP API route `{m} {r}`"),
             };
             if let Some(tool) = mapped_tool {

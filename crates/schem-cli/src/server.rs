@@ -48,6 +48,9 @@ pub const HTTP_API_ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/notes"),
     ("POST", "/api/notes"),
     ("POST", "/api/notes/resolve"),
+    ("POST", "/api/notes/clear"),
+    ("POST", "/api/notes/delete"),
+    ("POST", "/api/notes/move"),
 ];
 
 pub fn run_editor_server(root: PathBuf, port: u16) -> Result<(), String> {
@@ -339,6 +342,18 @@ struct NoteReq {
     #[serde(default)]
     target: Option<String>,
     text: String,
+    #[serde(default)]
+    author: Option<String>,
+    #[serde(default)]
+    visible: Option<bool>,
+    #[serde(default)]
+    active: Option<bool>,
+}
+
+#[derive(Deserialize)]
+struct ClearNotesReq {
+    #[serde(default)]
+    author: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -720,8 +735,55 @@ fn handle_connection(
             if body.text.trim().is_empty() {
                 return send_error(&mut stream, 400, "Empty note");
             }
-            let note = live.add_note(body.gx, body.gy, body.target, body.text);
-            send_json(&mut stream, 200, &serde_json::json!({ "note": note }))
+            let author = body.author.as_deref().unwrap_or("user");
+            let active = body.active.unwrap_or(author == "claude");
+            let visible = body.visible.unwrap_or(true);
+            match live.add_note(crate::live::ReviewNote {
+                id: 0,
+                gx: body.gx,
+                gy: body.gy,
+                text: body.text,
+                target: body.target,
+                author: author.into(),
+                visible,
+                active,
+                resolved: false,
+                reply: None,
+            }) {
+                Some(note) => send_json(&mut stream, 200, &serde_json::json!({ "note": note })),
+                None => send_error(&mut stream, 409, "No circuit loaded"),
+            }
+        }
+        ("POST", "/api/notes/move") => {
+            let v: JsonValue = serde_json::from_slice(&req.body).unwrap_or(JsonValue::Null);
+            let Some(id) = v.get("id").and_then(|i| i.as_u64()) else {
+                return send_error(&mut stream, 400, "Missing `id`");
+            };
+            let gi = |k: &str| v.get(k).and_then(|x| x.as_i64()).map(|x| x as i32);
+            let text = v.get("text").and_then(|t| t.as_str()).map(String::from);
+            let gb = |k: &str| v.get(k).and_then(|a| a.as_bool());
+            match live.update_note(id, gi("gx"), gi("gy"), text, gb("visible"), gb("active")) {
+                Some(n) => send_json(&mut stream, 200, &serde_json::json!({ "note": n })),
+                None => send_error(&mut stream, 404, &format!("No note {id}")),
+            }
+        }
+        ("POST", "/api/notes/delete") => {
+            let id = serde_json::from_slice::<JsonValue>(&req.body)
+                .ok()
+                .and_then(|v| v.get("id").and_then(|i| i.as_u64()));
+            match id {
+                Some(id) if live.delete_note(id) => {
+                    send_json(&mut stream, 200, &serde_json::json!({ "deleted": id }))
+                }
+                Some(id) => send_error(&mut stream, 404, &format!("No note {id}")),
+                None => send_error(&mut stream, 400, "Missing `id`"),
+            }
+        }
+        ("POST", "/api/notes/clear") => {
+            let body: ClearNotesReq =
+                serde_json::from_slice(&req.body).unwrap_or(ClearNotesReq { author: None });
+            let n = live.clear_notes(body.author.as_deref());
+            send_json(&mut stream, 200, &serde_json::json!({ "removed": n }))
         }
         ("POST", "/api/notes/resolve") => {
             let body: ResolveReq = match serde_json::from_slice(&req.body) {

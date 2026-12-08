@@ -274,6 +274,82 @@ pub(super) fn handle_tool_call(
                 .unwrap_or(false);
             text_result(json!({ "notes": session.live.notes(all) }))
         }
+        "add_note" => {
+            let text = args
+                .get("text")
+                .and_then(|v| v.as_str())
+                .filter(|t| !t.trim().is_empty())
+                .map(|t| t.trim().to_string());
+            let target = args
+                .get("target")
+                .and_then(|v| v.as_str())
+                .map(String::from);
+            let gx = args.get("gx").and_then(|v| v.as_i64());
+            let gy = args.get("gy").and_then(|v| v.as_i64());
+            let active = args.get("active").and_then(|v| v.as_bool());
+            let visible = args.get("visible").and_then(|v| v.as_bool());
+            if let Some(id) = args.get("id").and_then(|v| v.as_u64()) {
+                let pos = match (gx, gy, &target) {
+                    (Some(x), Some(y), _) => Some((x as i32, y as i32)),
+                    (_, _, Some(t)) => session.live.current().and_then(|s| note_anchor(&s, t)),
+                    _ => None,
+                };
+                return match session.live.update_note(
+                    id,
+                    pos.map(|p| p.0),
+                    pos.map(|p| p.1),
+                    text,
+                    visible,
+                    active,
+                ) {
+                    Some(n) => text_result(json!({ "note": n })),
+                    None => tool_error(&format!("No note {id}")),
+                };
+            }
+            let Some(text) = text else {
+                return tool_error("Missing `text`");
+            };
+            let (gx, gy) = match (gx, gy, &target) {
+                (Some(x), Some(y), _) => (x as i32, y as i32),
+                (_, _, Some(t)) => match session.live.current().and_then(|s| note_anchor(&s, t)) {
+                    Some(p) => p,
+                    None => return tool_error(&format!("Unknown target `{t}`; give gx/gy")),
+                },
+                _ => return tool_error("Give gx/gy or a target"),
+            };
+            match session.live.add_note(crate::live::ReviewNote {
+                id: 0,
+                gx,
+                gy,
+                text,
+                target,
+                author: "claude".into(),
+                visible: visible.unwrap_or(true),
+                active: active.unwrap_or(true),
+                resolved: false,
+                reply: None,
+            }) {
+                Some(note) => text_result(json!({ "note": note })),
+                None => tool_error("No circuit loaded"),
+            }
+        }
+        "clear_notes" => {
+            if let Some(id) = args.get("id").and_then(|v| v.as_u64()) {
+                return if session.live.delete_note(id) {
+                    text_result(json!({ "removed": 1 }))
+                } else {
+                    tool_error(&format!("No note {id}"))
+                };
+            }
+            let who = args
+                .get("author")
+                .and_then(|v| v.as_str())
+                .unwrap_or("claude");
+            let n = session
+                .live
+                .clear_notes(if who == "all" { None } else { Some(who) });
+            text_result(json!({ "removed": n }))
+        }
         "resolve_note" => {
             let Some(id) = args.get("id").and_then(|v| v.as_u64()) else {
                 return tool_error("Missing `id`");
@@ -427,4 +503,20 @@ pub(super) fn handle_tool_call(
         }
         other => tool_error(&format!("Unknown tool `{other}`")),
     }
+}
+
+/// Grid point for a note on `target`: a component's position, or the first pin of a net
+/// (looked up by id, key name such as `FULL/HALF/Fb`, or plain name).
+fn note_anchor(schem: &schem_layout::Schematic, target: &str) -> Option<(i32, i32)> {
+    if let Some(c) = schem.component(target) {
+        return Some((c.gx, c.gy));
+    }
+    let net = schem
+        .nets
+        .iter()
+        .find(|n| n.id == target || schem_layout::hier::net_key_name(n) == target)
+        .or_else(|| schem.nets.iter().find(|n| n.name == target))?;
+    let pin = net.pins.first()?;
+    let c = schem.component(&pin.comp)?;
+    Some((c.gx, c.gy))
 }

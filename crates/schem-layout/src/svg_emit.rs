@@ -757,11 +757,13 @@ pub fn render_svg_with_mode(
 "##,
     );
     if has_v_glow {
-        svg.push_str(
-            r##"    <filter id="schem-v-glow" x="-30%" y="-30%" width="160%" height="160%">
+        // User-space region: a percentage region of a straight wire's zero-height bbox is
+        // empty, which would hide the glow on every perfectly horizontal/vertical net.
+        let _ = writeln!(
+            svg,
+            r##"    <filter id="schem-v-glow" filterUnits="userSpaceOnUse" x="0" y="0" width="{width:.1}" height="{height:.1}">
       <feGaussianBlur stdDeviation="2.8" result="blur"/>
-    </filter>
-"##,
+    </filter>"##
         );
     }
     svg.push_str("  </defs>\n");
@@ -908,6 +910,23 @@ pub fn render_svg_with_mode(
 
     // 2. Probe Copy-Paths layer
     svg.push_str("  <g id=\"probes-path-layer\">\n");
+    // A voltage probe colours its whole electrical net, i.e. every wire of the nets joined to
+    // it through module ports (`F` outside, `FULL/F` and `FULL/HALF/F` inside).
+    let alias_groups = crate::hier::net_alias_groups(schem);
+    let group_path = |net_id: &str| -> String {
+        let members: Vec<&str> = alias_groups
+            .iter()
+            .find(|g| g.iter().any(|m| m == net_id))
+            .map(|g| g.iter().map(String::as_str).collect())
+            .unwrap_or_else(|| vec![net_id]);
+        members
+            .iter()
+            .filter_map(|m| net_paths.get(*m))
+            .filter(|d| !d.is_empty())
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
     for probe in &schem.probes {
         if !probe.show_path_effect {
             continue;
@@ -916,9 +935,8 @@ pub fn render_svg_with_mode(
         let t_attrs = probe_target_attrs(schem, probe);
         match &probe.kind {
             ProbeKind::Voltage { net_id } => {
-                if let Some(d) = net_paths.get(net_id)
-                    && !d.is_empty()
-                {
+                let d = group_path(net_id);
+                if !d.is_empty() {
                     let _ = writeln!(
                         svg,
                         r##"    <g id="probe-{pid}-vpath" class="probe-item" data-probe="{pid}" {t_attrs}>
@@ -1151,8 +1169,244 @@ pub fn render_svg_with_mode(
     }
     svg.push_str("  </g>\n");
 
+    emit_notes(&mut svg, schem, ox, oy, cell_px, width, height);
+
     svg.push_str("</svg>\n");
     svg
+}
+
+/// Greedy word wrap at `width` characters (explicit newlines kept).
+pub fn wrap_note_text(text: &str, width: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    for para in text.split('\n') {
+        let mut line = String::new();
+        for word in para.split_whitespace() {
+            if !line.is_empty() && line.chars().count() + 1 + word.chars().count() > width {
+                out.push(std::mem::take(&mut line));
+            }
+            if !line.is_empty() {
+                line.push(' ');
+            }
+            line.push_str(word);
+        }
+        out.push(line);
+    }
+    out
+}
+
+/// Bubble box `(x, y, w, h)` relative to the note's anchor, flipped to stay inside the drawing.
+pub fn note_bubble_box(lines: &[String], ax: f32, ay: f32, width: f32, height: f32) -> [f32; 4] {
+    let max_chars = lines.iter().map(|l| l.chars().count()).max().unwrap_or(0) as f32;
+    let w = (max_chars * 6.3 + 40.0).max(60.0);
+    let h = lines.len() as f32 * 15.0 + 16.0;
+    // Far enough from the marker that the leader line between them is clearly visible.
+    let (gap_x, gap_y) = (28.0, 22.0);
+    let mut bx = gap_x;
+    let mut by = -h - gap_y;
+    if ax + bx + w > width - 4.0 && ax - gap_x - w >= 4.0 {
+        bx = -gap_x - w;
+    }
+    if ay + by < 4.0 {
+        by = gap_y;
+    }
+    let _ = height;
+    [bx, by, w, h]
+}
+
+const NOTE_WRAP: usize = 34;
+
+/// Wrap note text with inline `$...$` TeX into lines of `(plain text, SVG markup)`: the plain
+/// text measures the line, the markup renders math as sub/superscript tspans like the labels.
+/// A word is a whitespace-free run outside math, so `($F$),` stays one word.
+pub fn note_lines(text: &str, width: usize, font_size: f32) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for para in text.split('\n') {
+        // Split into words on whitespace outside math.
+        let mut words: Vec<String> = Vec::new();
+        let mut cur = String::new();
+        let mut in_math = false;
+        for ch in para.chars() {
+            if ch == '$' {
+                in_math = !in_math;
+            }
+            if ch.is_whitespace() && !in_math {
+                if !cur.is_empty() {
+                    words.push(std::mem::take(&mut cur));
+                }
+            } else {
+                cur.push(ch);
+            }
+        }
+        if !cur.is_empty() {
+            words.push(cur);
+        }
+        let render = |w: &str| -> (String, String) {
+            let (mut plain, mut markup) = (String::new(), String::new());
+            for (i, seg) in w.split('$').enumerate() {
+                if i % 2 == 1 {
+                    plain.push_str(&tex_to_plain_svg_label(seg));
+                    let (tspans, residual) = crate::texsvg::tex_to_svg_tspans(seg, font_size);
+                    markup.push_str(&tspans);
+                    if residual.abs() > 0.01 {
+                        let _ = write!(markup, "<tspan dy=\"{:.2}\"></tspan>", -residual);
+                    }
+                } else {
+                    plain.push_str(seg);
+                    markup.push_str(&escape_xml(seg));
+                }
+            }
+            (plain, markup)
+        };
+        let (mut lp, mut lm) = (String::new(), String::new());
+        for w in &words {
+            let (wp, wm) = render(w);
+            if !lp.is_empty() && lp.chars().count() + 1 + wp.chars().count() > width {
+                out.push((std::mem::take(&mut lp), std::mem::take(&mut lm)));
+            }
+            if !lp.is_empty() {
+                lp.push(' ');
+                lm.push(' ');
+            }
+            lp.push_str(&wp);
+            lm.push_str(&wm);
+        }
+        out.push((lp, lm));
+    }
+    out
+}
+
+/// Note text with inline `$...$` math turned into plain Unicode text.
+pub fn note_plain_text(text: &str) -> String {
+    text.split('$')
+        .enumerate()
+        .map(|(i, part)| {
+            if i % 2 == 1 {
+                tex_to_plain_svg_label(part)
+            } else {
+                part.to_string()
+            }
+        })
+        .collect()
+}
+
+/// Notes, drawn last so they sit above every label. Markers come first and all bubbles after
+/// them, so an open bubble covers every marker. Closed: a "?!" marker. Open: a pulsing red
+/// marker plus a white, red-framed bubble with a leader line to the marker and a close button.
+/// `note(<id>)` drives the opacity of `note-<id>` (marker) and `note-<id>-pop` (bubble layer);
+/// `note(<id>):active` drives `note-<id>-idle`, `note-<id>-pulse` and `note-<id>-bubble`.
+/// The classes `note-open` / `note-closed` / `note-peek` let a host override that locally.
+fn emit_notes(
+    svg: &mut String,
+    schem: &Schematic,
+    ox: f32,
+    oy: f32,
+    cell_px: f32,
+    width: f32,
+    height: f32,
+) {
+    let notes: Vec<_> = schem.notes.iter().filter(|n| !n.resolved).collect();
+    if notes.is_empty() {
+        return;
+    }
+    svg.push_str(
+        r##"  <style>
+    .schem-note-pulse { animation: schem-note-pulse 1.6s ease-out infinite; transform-box: fill-box; transform-origin: center; }
+    @keyframes schem-note-pulse { 0% { transform: scale(0.55); opacity: 0.9; } 100% { transform: scale(1.9); opacity: 0; } }
+    .schem-note { cursor: pointer; }
+    .schem-note[opacity^="0"], .schem-note-pop[opacity^="0"], .schem-note-bubble[opacity^="0"] { pointer-events: none; }
+    .schem-note.note-open [id$="-pulse"] { opacity: 1; }
+    .schem-note.note-open [id$="-idle"] { opacity: 0; }
+    .schem-note-pop.note-open .schem-note-bubble { opacity: 1; pointer-events: auto; }
+    .schem-note.note-closed [id$="-pulse"] { opacity: 0; }
+    .schem-note.note-closed [id$="-idle"] { opacity: 1; }
+    .schem-note-pop.note-closed .schem-note-bubble { opacity: 0; pointer-events: none; }
+    .schem-note-pop.note-peek .schem-note-bubble { opacity: 1; }
+    .schem-note-pop.note-peek .schem-note-frame { stroke: none; }
+    .schem-note-pop.note-peek .schem-note-leader, .schem-note-pop.note-peek .schem-note-close { display: none; }
+    .schem-note-close { cursor: pointer; }
+    .schem-note-close:hover circle { fill: #f1f5f9; }
+  </style>
+  <defs>
+    <filter id="schem-note-shadow" x="-40%" y="-60%" width="180%" height="240%">
+      <feDropShadow dx="0" dy="4" stdDeviation="7" flood-color="#0f172a" flood-opacity="0.22"/>
+    </filter>
+  </defs>
+  <g id="notes-layer">
+"##,
+    );
+    let anchor = |n: &crate::Note| (ox + n.gx as f32 * cell_px, oy + n.gy as f32 * cell_px);
+    for n in &notes {
+        let (ax, ay) = anchor(n);
+        let id = n.id;
+        let on = u8::from(n.active);
+        let off = 1 - on;
+        let vis = u8::from(n.visible);
+        let _ = writeln!(
+            svg,
+            r##"    <g id="note-{id}" class="schem-note" data-note-id="{id}" data-author="{author}" transform="translate({ax:.2},{ay:.2})" opacity="{vis}">
+      <g id="note-{id}-idle" opacity="{off}">
+        <circle r="7.5" fill="#ffffff" fill-opacity="0.5" stroke="#94a3b8" stroke-width="1.2"/>
+        <text x="0" y="0.5" text-anchor="middle" dominant-baseline="central" font-family="ui-sans-serif, system-ui, sans-serif" font-size="8.5" font-weight="700" fill="#64748b">?!</text>
+      </g>
+      <g id="note-{id}-pulse" opacity="{on}">
+        <circle class="schem-note-pulse" r="9" fill="none" stroke="{NOTE_RED}" stroke-width="2"/>
+        <circle r="7.5" fill="#ffffff" fill-opacity="0.5" stroke="{NOTE_RED}" stroke-width="1.6"/>
+        <circle r="2.6" fill="{NOTE_RED}"/>
+      </g>
+    </g>"##,
+            author = escape_xml(&n.author),
+        );
+    }
+    for n in &notes {
+        let (ax, ay) = anchor(n);
+        let id = n.id;
+        let on = u8::from(n.active);
+        let vis = u8::from(n.visible);
+        let rich = note_lines(&n.text, NOTE_WRAP, 11.5);
+        let lines: Vec<String> = rich.iter().map(|(plain, _)| plain.clone()).collect();
+        let [bx, by, bw, bh] = note_bubble_box(&lines, ax, ay, width, height);
+        let [(x0, y0), (x1, y1)] = note_leader(bx, by, bw, bh);
+        let _ = writeln!(
+            svg,
+            r##"    <g id="note-{id}-pop" class="schem-note-pop" data-note-id="{id}" transform="translate({ax:.2},{ay:.2})" opacity="{vis}">
+      <g id="note-{id}-bubble" class="schem-note-bubble" opacity="{on}">
+        <line class="schem-note-leader" x1="{x0:.1}" y1="{y0:.1}" x2="{x1:.1}" y2="{y1:.1}" stroke="{NOTE_RED}" stroke-width="1.6" stroke-linecap="round"/>
+        <rect class="schem-note-frame" x="{bx:.1}" y="{by:.1}" width="{bw:.1}" height="{bh:.1}" rx="7" fill="#ffffff" stroke="{NOTE_RED}" stroke-width="1.6" filter="url(#schem-note-shadow)"/>"##,
+        );
+        for (i, (_, markup)) in rich.iter().enumerate() {
+            let _ = writeln!(
+                svg,
+                r##"        <text x="{tx:.1}" y="{ty:.1}" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11.5" fill="#1e293b">{markup}</text>"##,
+                tx = bx + 12.0,
+                ty = by + 20.0 + i as f32 * 15.0,
+            );
+        }
+        let _ = writeln!(
+            svg,
+            r##"        <g class="schem-note-close" data-note-close="{id}" transform="translate({cx:.1},{cy:.1})">
+          <circle r="7" fill="#ffffff"/>
+          <path d="M -3 -3 L 3 3 M 3 -3 L -3 3" stroke="#64748b" stroke-width="1.4" stroke-linecap="round"/>
+        </g>
+      </g>
+    </g>"##,
+            cx = bx + bw - 11.0,
+            cy = by + 11.0,
+        );
+    }
+    svg.push_str("  </g>\n");
+}
+
+const NOTE_RED: &str = "#dc2626";
+
+/// Leader line from the marker's rim to just inside the bubble corner nearest the marker
+/// (the bubble covers the inner end). Coordinates relative to the note anchor.
+pub fn note_leader(bx: f32, by: f32, bw: f32, bh: f32) -> [(f32, f32); 2] {
+    let inset = 9.0;
+    let ex = 0f32.clamp(bx + inset, bx + bw - inset);
+    let ey = 0f32.clamp(by + inset, by + bh - inset);
+    let len = (ex * ex + ey * ey).sqrt().max(1e-3);
+    let r = 9.5;
+    [(ex / len * r, ey / len * r), (ex, ey)]
 }
 
 fn emit_routed_net(
@@ -1264,11 +1518,16 @@ pub fn generate_keyframes_json(schem: &Schematic, routed: &RoutedSchematic) -> J
         let pid = &probe.id;
         match &probe.kind {
             ProbeKind::Voltage { net_id } => {
+                let alias_groups = crate::hier::net_alias_groups(schem);
+                let group: Vec<&String> = alias_groups
+                    .iter()
+                    .find(|g| g.contains(net_id))
+                    .map(|g| g.iter().collect())
+                    .unwrap_or_else(|| vec![net_id]);
                 let net_has_path = routed
                     .nets
                     .iter()
-                    .find(|n| &n.net_id == net_id)
-                    .is_some_and(|n| !n.segments_px.is_empty());
+                    .any(|n| group.contains(&&n.net_id) && !n.segments_px.is_empty());
 
                 let mut stops_vals: [Map<String, JsonValue>; 5] = Default::default();
                 let colors = [
@@ -1413,6 +1672,44 @@ pub fn generate_keyframes_json(schem: &Schematic, routed: &RoutedSchematic) -> J
                 }
             }
         }
+    }
+
+    for n in schem.notes.iter().filter(|n| !n.resolved) {
+        let id = n.id;
+        let stop = |coord: f32, name: &str, on: f32| {
+            serde_json::json!({
+                "coord": coord,
+                "name": name,
+                "values": {
+                    format!("note-{id}-bubble.opacity"): on,
+                    format!("note-{id}-pulse.opacity"): on,
+                    format!("note-{id}-idle.opacity"): 1.0 - on,
+                },
+            })
+        };
+        let on = if n.active { 1.0 } else { 0.0 };
+        let vis = if n.visible { 1.0 } else { 0.0 };
+        base.insert(format!("note-{id}.opacity"), serde_json::json!(vis));
+        base.insert(format!("note-{id}-pop.opacity"), serde_json::json!(vis));
+        keys.insert(
+            format!("note({id})"),
+            serde_json::json!([
+                { "coord": 0.0, "name": "hidden", "values": {
+                    format!("note-{id}.opacity"): 0.0, format!("note-{id}-pop.opacity"): 0.0 } },
+                { "coord": 1.0, "name": "shown", "values": {
+                    format!("note-{id}.opacity"): 1.0, format!("note-{id}-pop.opacity"): 1.0 } },
+            ]),
+        );
+        base.insert(format!("note-{id}-bubble.opacity"), serde_json::json!(on));
+        base.insert(format!("note-{id}-pulse.opacity"), serde_json::json!(on));
+        base.insert(
+            format!("note-{id}-idle.opacity"),
+            serde_json::json!(1.0 - on),
+        );
+        keys.insert(
+            format!("note({id}):active"),
+            JsonValue::Array(vec![stop(0.0, "closed", 0.0), stop(1.0, "open", 1.0)]),
+        );
     }
 
     let mut root = Map::new();
@@ -1640,4 +1937,90 @@ pub fn place_labels(
         });
     }
     out
+}
+
+#[cfg(test)]
+mod note_tests {
+    use super::*;
+    use crate::{Note, route_schematic};
+
+    fn note(id: u64, active: bool) -> Note {
+        Note {
+            id,
+            gx: 3,
+            gy: 2,
+            text: "M_kp keeps F high & dry".into(),
+            target: None,
+            author: "claude".into(),
+            visible: id != 3,
+            active,
+            resolved: false,
+            reply: None,
+        }
+    }
+
+    #[test]
+    fn notes_render_on_top_and_drive_a_keyframe_key() {
+        let mut s = Schematic::inverter_example();
+        s.notes = vec![note(1, true), note(2, false)];
+        let routed = route_schematic(&s);
+        let svg = render_svg(&s, &routed, false);
+        let layer = svg.find(r#"<g id="notes-layer">"#).expect("notes layer");
+        let last_marker = svg.rfind(r#"class="schem-note" "#).unwrap();
+        let first_pop = svg.find(r#"class="schem-note-pop""#).unwrap();
+        assert!(
+            last_marker < first_pop,
+            "bubbles are drawn above all markers"
+        );
+        assert!(
+            layer > svg.find("probe-").unwrap_or(0),
+            "notes come after labels"
+        );
+        assert!(svg.contains(r#"<g id="note-1-bubble" class="schem-note-bubble" opacity="1">"#));
+        assert!(svg.contains(r#"<g id="note-2-idle" opacity="1">"#));
+        assert!(svg.contains("keeps F high &amp; dry"));
+        assert!(svg.contains(r#"data-note-close="1""#));
+
+        let kf = generate_keyframes_json(&s, &routed);
+        let stops = kf["keys"]["note(2):active"].as_array().expect("note key");
+        assert_eq!(stops[1]["values"]["note-2-bubble.opacity"], 1.0);
+        assert_eq!(stops[0]["values"]["note-2-idle.opacity"], 1.0);
+        assert_eq!(kf["base"]["note-1-pulse.opacity"], 1.0);
+        assert_eq!(kf["base"]["note-2-pulse.opacity"], 0.0);
+        assert_eq!(kf["keys"]["note(1)"][0]["values"]["note-1.opacity"], 0.0);
+        assert_eq!(kf["base"]["note-1.opacity"], 1.0);
+
+        s.notes.push(note(3, true));
+        let svg = render_svg(&s, &route_schematic(&s), false);
+        let line = svg
+            .lines()
+            .find(|l| l.contains(r#"data-note-id="3""#))
+            .expect("note 3");
+        assert!(
+            line.ends_with(r#"opacity="0">"#),
+            "hidden by default: {line}"
+        );
+    }
+
+    #[test]
+    fn note_math_renders_as_tspans() {
+        let lines = note_lines(r"The keeper $M_{kp}$ holds ($F$), alone.", 60, 11.5);
+        assert_eq!(lines.len(), 1);
+        let (plain, markup) = &lines[0];
+        assert!(plain.contains("holds (F), alone."), "{plain}");
+        assert!(markup.contains("<tspan"), "{markup}");
+        assert!(!markup.contains('$'));
+    }
+
+    #[test]
+    fn wrap_and_bubble_stay_inside() {
+        let lines = wrap_note_text(
+            "one two three four five six seven eight nine ten eleven",
+            12,
+        );
+        assert!(lines.iter().all(|l| l.chars().count() <= 12));
+        let [bx, by, w, _] = note_bubble_box(&lines, 290.0, 10.0, 300.0, 200.0);
+        assert!(290.0 + bx + w <= 300.0 && bx < 0.0, "flipped left");
+        assert!(by > 0.0, "flipped below near the top edge");
+    }
 }

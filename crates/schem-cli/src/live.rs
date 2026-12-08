@@ -1,35 +1,19 @@
 //! State shared between the MCP server and the browser editor it can host, so both work on the
 //! same circuit and undo history. A version counter lets the editor notice outside changes, and
-//! review notes let the user point at things in the editor for the MCP client to read.
+//! notes (stored in the circuit) let the user point at things for the MCP client to read.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 use schem_layout::{Schematic, SessionHistory};
-use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct ReviewNote {
-    pub id: u64,
-    /// Grid point the note was dropped at.
-    pub gx: i32,
-    pub gy: i32,
-    /// Element under the click (component / net / pin id), if any.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub target: Option<String>,
-    pub text: String,
-    #[serde(default)]
-    pub resolved: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reply: Option<String>,
-}
+/// Notes live in the circuit itself (see [`schem_layout::Note`]).
+pub type ReviewNote = schem_layout::Note;
 
 pub struct LiveSession {
     history: Mutex<SessionHistory>,
     version: AtomicU64,
-    notes: Mutex<Vec<ReviewNote>>,
-    next_note: AtomicU64,
     /// Shared signal/probe values (`v(x)`, `state(Mn:switch)`, ...) synced with the editor.
     values: Mutex<BTreeMap<String, f32>>,
     values_version: AtomicU64,
@@ -50,8 +34,6 @@ impl LiveSession {
         Self {
             history: Mutex::new(SessionHistory::new(64)),
             version: AtomicU64::new(0),
-            notes: Mutex::new(Vec::new()),
-            next_note: AtomicU64::new(1),
             values: Mutex::new(BTreeMap::new()),
             values_version: AtomicU64::new(0),
             preview_mode: AtomicBool::new(false),
@@ -110,41 +92,98 @@ impl LiveSession {
         r
     }
 
-    pub fn add_note(&self, gx: i32, gy: i32, target: Option<String>, text: String) -> ReviewNote {
-        let note = ReviewNote {
-            id: self.next_note.fetch_add(1, Ordering::SeqCst),
-            gx,
-            gy,
-            target,
-            text,
-            resolved: false,
-            reply: None,
-        };
-        self.notes.lock().unwrap().push(note.clone());
-        self.bump();
-        note
+    /// Apply `f` to the notes of the current circuit as one undo step.
+    fn edit_notes<R>(&self, f: impl FnOnce(&mut Schematic) -> Option<R>) -> Option<R> {
+        let before = self.current()?;
+        let mut after = before.clone();
+        let r = f(&mut after)?;
+        if after.notes != before.notes {
+            self.commit(before, after);
+        }
+        Some(r)
+    }
+
+    /// Pin a new note to the current circuit (its `id` is assigned here); `None` when no
+    /// circuit is loaded.
+    pub fn add_note(&self, mut note: ReviewNote) -> Option<ReviewNote> {
+        self.edit_notes(|s| {
+            note.id = s.next_note_id();
+            if note.author != "claude" {
+                note.author = "user".into();
+            }
+            s.notes.push(note.clone());
+            Some(note)
+        })
     }
 
     pub fn notes(&self, include_resolved: bool) -> Vec<ReviewNote> {
-        self.notes
-            .lock()
-            .unwrap()
-            .iter()
+        self.current()
+            .map(|s| s.notes)
+            .unwrap_or_default()
+            .into_iter()
             .filter(|n| include_resolved || !n.resolved)
-            .cloned()
             .collect()
     }
 
+    /// Move a note, replace its text and/or set its default visibility / open state.
+    pub fn update_note(
+        &self,
+        id: u64,
+        gx: Option<i32>,
+        gy: Option<i32>,
+        text: Option<String>,
+        visible: Option<bool>,
+        active: Option<bool>,
+    ) -> Option<ReviewNote> {
+        self.edit_notes(|s| {
+            let n = s.note_mut(id)?;
+            if let Some(x) = gx {
+                n.gx = x;
+            }
+            if let Some(y) = gy {
+                n.gy = y;
+            }
+            if let Some(t) = text.filter(|t| !t.trim().is_empty()) {
+                n.text = t;
+            }
+            if let Some(v) = visible {
+                n.visible = v;
+            }
+            if let Some(a) = active {
+                n.active = a;
+            }
+            Some(n.clone())
+        })
+    }
+
+    /// Delete one note.
+    pub fn delete_note(&self, id: u64) -> bool {
+        self.edit_notes(|s| {
+            let before = s.notes.len();
+            s.notes.retain(|n| n.id != id);
+            (s.notes.len() != before).then_some(())
+        })
+        .is_some()
+    }
+
+    /// Delete notes by `author` ("claude" / "user"), or all of them when `None`. Returns the count.
+    pub fn clear_notes(&self, author: Option<&str>) -> usize {
+        self.edit_notes(|s| {
+            let before = s.notes.len();
+            s.notes.retain(|n| author.is_some_and(|a| n.author != a));
+            Some(before - s.notes.len())
+        })
+        .unwrap_or(0)
+    }
+
     pub fn resolve_note(&self, id: u64, reply: Option<String>) -> bool {
-        let mut notes = self.notes.lock().unwrap();
-        let Some(n) = notes.iter_mut().find(|n| n.id == id) else {
-            return false;
-        };
-        n.resolved = true;
-        n.reply = reply;
-        drop(notes);
-        self.bump();
-        true
+        self.edit_notes(|s| {
+            let n = s.note_mut(id)?;
+            n.resolved = true;
+            n.reply = reply;
+            Some(())
+        })
+        .is_some()
     }
 
     pub fn values(&self) -> BTreeMap<String, f32> {

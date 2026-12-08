@@ -24,6 +24,8 @@ pub const MCP_TOOL_NAMES: &[&str] = &[
     "set_values",
     "get_notes",
     "resolve_note",
+    "add_note",
+    "clear_notes",
 ];
 
 fn values_schema() -> JsonValue {
@@ -250,6 +252,26 @@ pub fn mcp_tools_list() -> Vec<JsonValue> {
             "inputSchema": { "type": "object", "properties": {
                 "id": { "type": "integer" }, "reply": { "type": "string" }
             }, "required": ["id"] }
+        }),
+        json!({
+            "name": "add_note",
+            "description": "Pin a note to the circuit (saved with it, part of undo history and of exported gizmos). An active note shows a pulsing marker and its text bubble; an inactive one a small \"?!\" marker. Each note has two keyframe keys: `note(<id>)` (0 hidden, 1 shown) and `note(<id>):active` (0 closed, 1 open), so set_values or gizmo stepper steps can make notes appear and open them as an explanation proceeds. Place it at a grid point (gx, gy) or on a component / net (`target`: component id, or net key such as F or FULL/HALF/Fb). Remove with clear_notes or resolve_note. Pass `id` to move an existing note, change its text or default `visible` / `active` state.",
+            "inputSchema": { "type": "object", "properties": {
+                "id": { "type": "integer", "description": "Existing note to move / edit instead of adding one." },
+                "visible": { "type": "boolean", "description": "Default visibility (default true). Signal `note(<id>)` = 0/1 overrides it, so a note can appear only in some steps." },
+                "active": { "type": "boolean", "description": "Default open state: bubble + pulsing marker (new annotations default to true), else a small \"?!\" marker. Signal `note(<id>):active` = 0/1 overrides it." },
+                "text": { "type": "string" },
+                "target": { "type": "string", "description": "Component id or net key to attach to (sets the position when gx/gy are omitted)." },
+                "gx": { "type": "integer" }, "gy": { "type": "integer" }
+            } }
+        }),
+        json!({
+            "name": "clear_notes",
+            "description": "Delete notes: one by `id`, or by author \"claude\" (default: your annotations), \"user\", or \"all\".",
+            "inputSchema": { "type": "object", "properties": {
+                "id": { "type": "integer" },
+                "author": { "type": "string", "enum": ["claude", "user", "all"] }
+            } }
         }),
         json!({
             "name": "render_png",
