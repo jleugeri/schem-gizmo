@@ -59,7 +59,8 @@ const DRAFT_STORAGE_KEY = 'schem-wasm-draft-v1';
 
 // Embedded (`?embed=1`): Gizmo Studio's editor for `schem/schematic@1` blocks, in a frame, over
 // Studio's editor protocol v1 (gizmos' docs/packages.md): `ready` goes to the parent, the
-// schematic comes in `load` and every edit goes back as `change`. Studio may be on another origin.
+// schematic comes in `load` and every edit goes back as `change`. A Studio built with
+// schem-gizmo (feature `editor`) serves these files itself.
 const EMBED = new URLSearchParams(window.location.search).get('embed') === '1';
 const PROTOCOL = 1;
 let studioOrigin = null;
@@ -104,7 +105,10 @@ async function initBackend() {
     } catch (_) {}
   }
 
-  const mod = await import(new URL('./pkg/schem_wasm.js', window.location.href).href);
+  // In a Studio built with schem-gizmo's `editor` feature, the session is part of Studio's own
+  // module (`?module=<url>`); standalone, it is schem-wasm's.
+  const moduleUrl = params.get('module') || new URL('./pkg/schem_wasm.js', window.location.href).href;
+  const mod = await import(moduleUrl);
   await mod.default();
   backend.session = new mod.SchemSession();
   backend.mode = 'wasm';

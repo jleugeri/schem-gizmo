@@ -4,3 +4,4 @@
 .DS_Store
 /crates/schem-gizmo/target/
 /crates/schem-gizmo/Cargo.lock
+/crates/schem-gizmo/.cargo/

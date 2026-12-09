@@ -12,11 +12,14 @@
 //! "views": { "schema": { "adapted": { "by": "schem/keyed-svg@1", "from": "/schematics/schema" } } }
 //! ```
 //!
-//! The block's editor is schem's web editor ([`EDITOR`]), which speaks Studio's editor protocol.
+//! The block's editor is schem's web editor, which speaks Studio's editor protocol. With feature
+//! `editor` it comes with this crate ([`EDITOR`]): a Studio built with it serves the editor
+//! itself, and the editor's layout session (schem-wasm's `SchemSession`) is part of Studio's
+//! module.
 
 use std::sync::Arc;
 
-use gizmo_package::{Adaptor, Block, Component, Instance, Issue, TypeRef};
+use gizmo_package::{Adaptor, Block, Component, Editor, Instance, Issue, TypeRef};
 use schem_layout::{Schematic, gizmo_view};
 use serde_json::{Value, json};
 
@@ -26,8 +29,24 @@ pub const SCHEMATIC: &str = "schem/schematic@1";
 /// The type the adaptor makes (gizmos' `gizmo/keyed-svg@1`: `{ svg, keyframes }`).
 pub const KEYED_SVG: &str = "gizmo/keyed-svg@1";
 
-/// schem's web editor in Studio's editor mode (published with schem's pages).
-pub const EDITOR: &str = "https://jleugeri.github.io/schem-gizmo/schem-editor.html?embed=1";
+/// schem's web editor in Studio's editor mode, with its files (feature `editor`; without it the
+/// file list is empty and no editor is offered).
+pub const EDITOR: Editor = Editor {
+    id: "schem",
+    label: "Schematic (schem)",
+    types: &[SCHEMATIC],
+    entry: "schem-editor.html?embed=1",
+    files: include!(concat!(env!("OUT_DIR"), "/editor_files.rs")),
+};
+
+#[cfg(feature = "packages")]
+mod circuit;
+#[cfg(feature = "packages")]
+pub use circuit::{CIRCUIT_FSM, circuit_fsm};
+
+/// The editor's layout session, exported by the WASM module that includes this crate.
+#[cfg(feature = "editor")]
+pub use schem_wasm::SchemSession;
 
 /// The drawing of a schematic: `(svg, keyframes)`.
 pub fn drawing(schem: &Schematic) -> (String, Value) {
@@ -60,11 +79,21 @@ impl Adaptor for ToKeyedSvg {
 /// to `/views/<slot>`.
 pub struct SchemDrawing {
     slot: String,
+    required: bool,
 }
 
 impl SchemDrawing {
     pub fn new(slot: &str) -> Self {
-        Self { slot: slot.into() }
+        Self {
+            slot: slot.into(),
+            required: false,
+        }
+    }
+
+    /// Every instance has a schematic (a package that draws its view from one).
+    pub fn required(mut self) -> Self {
+        self.required = true;
+        self
     }
 
     /// The schematic block's pointer.
@@ -76,17 +105,26 @@ impl SchemDrawing {
 impl Component for SchemDrawing {
     fn blocks(&self) -> Vec<Block> {
         let blank = Schematic::blank(self.slot.clone(), "Untitled");
-        vec![
-            Block::opaque(&self.at(), SCHEMATIC, &format!("Schematic ({})", self.slot))
-                .main()
-                .optional()
-                .suggest_editor(EDITOR)
-                .default_value(serde_json::to_value(blank).expect("schematic serializes")),
-        ]
+        let b = Block::opaque(&self.at(), SCHEMATIC, &format!("Schematic ({})", self.slot))
+            .main()
+            .default_value(serde_json::to_value(blank).expect("schematic serializes"));
+        vec![if self.required { b } else { b.optional() }]
+    }
+
+    fn editors(&self) -> Vec<Editor> {
+        if EDITOR.files.is_empty() {
+            Vec::new()
+        } else {
+            vec![EDITOR]
+        }
     }
 
     fn adaptors(&self) -> Vec<(String, String, Arc<dyn Adaptor>)> {
-        vec![(format!("/views/{}", self.slot), self.at(), Arc::new(ToKeyedSvg))]
+        vec![(
+            format!("/views/{}", self.slot),
+            self.at(),
+            Arc::new(ToKeyedSvg),
+        )]
     }
 }
 
@@ -124,7 +162,12 @@ mod tests {
         let view = m.block("/views/schema").unwrap();
         assert_eq!(view.adaptors[0].id, "schem/keyed-svg@1");
         assert_eq!(view.adaptors[0].from, "/schematics/schema");
-        assert_eq!(m.block("/schematics/schema").unwrap().suggested_editors, [EDITOR]);
+        assert!(
+            m.block("/schematics/schema")
+                .unwrap()
+                .suggested_editors
+                .is_empty()
+        );
 
         let inst = instance(serde_json::from_str(INVERTER).unwrap());
         let issues = p.validate(&inst);
@@ -140,7 +183,9 @@ mod tests {
         let p = package();
         let issues = p.validate(&instance(json!({ "elements": 3 })));
         assert!(
-            issues.iter().any(|i| i.is_error() && i.at.starts_with("/schematics/schema")),
+            issues
+                .iter()
+                .any(|i| i.is_error() && i.at.starts_with("/schematics/schema")),
             "{issues:?}"
         );
     }

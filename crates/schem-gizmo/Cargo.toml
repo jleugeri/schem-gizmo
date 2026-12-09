@@ -11,6 +11,16 @@ description = "schem as a gizmo component: schematics (`schem/schematic@1`) that
 gizmo-package = { git = "https://github.com/jleugeri/gizmos" }
 schem-layout = { path = "../schem-layout" }
 serde_json = "1"
+schem-wasm = { path = "../schem-wasm", optional = true }
+gizmo-player = { git = "https://github.com/jleugeri/gizmos", features = ["package"], optional = true }
+
+[features]
+# schem's web editor for `schem/schematic@1` blocks, embedded (web/, without pkg/), with its
+# session (schem-wasm) compiled into the module that includes this crate: a Studio built with it
+# serves the editor itself. Leave it off in a gizmo's published runtime module.
+editor = ["dep:schem-wasm"]
+# Packages built on schematics (`circuit_fsm`), with gizmos' player engines.
+packages = ["dep:gizmo-player"]
 
 # A workspace of its own, outside schem's: building schem (and its CI) never fetches gizmos.
 [workspace]
