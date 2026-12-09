@@ -874,23 +874,21 @@ window.addEventListener('DOMContentLoaded', async () => {
     });
   }
 
+  // Open in Studio: a new Gizmo Studio window gets the schematic as an instance of
+  // `keyframe-inspector` whose drawing Studio generates from it (schem's adaptor
+  // `schem/keyed-svg@1`), so it stays editable there with this editor. Studio says `ready` to the
+  // window that opened it and is answered with `open` (gizmos' web/studio/app.js).
   const studioBtn = $('btnOpenStudio');
   if (studioBtn) {
     studioBtn.addEventListener('click', () => {
       if (!state.schematic) return;
-      let slug = state.schematic.slug || 'schematic';
-      let svg = state.svgHtml;
-      let keyframes = state.keyframes;
-      // The schematic travels along: a Studio with the schem instance editor keeps it as the
-      // view's source and generates the drawing from it (others take svg + keyframes as is).
-      let source = JSON.stringify(state.schematic, null, 2) + '\n';
-      if (backend.mode === 'wasm' && backend.session) {
-        const assets = JSON.parse(backend.session.export_assets(JSON.stringify(state.schematic)));
-        slug = assets.slug || slug;
-        svg = assets.svg;
-        keyframes = assets.keyframes;
-        source = assets.schematic_json || source;
-      }
+      const slug = state.schematic.slug || 'schematic';
+      const doc = {
+        gizmo: 'keyframe-inspector',
+        ...(state.schematic.name ? { caption: state.schematic.name } : {}),
+        schematics: { schema: state.schematic },
+        views: { schema: { adapted: { by: 'schem/keyed-svg@1', from: '/schematics/schema' } } },
+      };
       const studioUrl =
         new URLSearchParams(window.location.search).get('studio') ||
         'https://jleugeri.github.io/gizmos/studio.html';
@@ -899,24 +897,15 @@ window.addEventListener('DOMContentLoaded', async () => {
         showToast('Popup blocked — allow popups to open Gizmo Studio');
         return;
       }
-      let sent = false;
-      const sendHandoff = () => {
-        if (sent) return;
-        sent = true;
-        win.postMessage({ type: 'gizmo-handoff', slug, svg, keyframes, sourceName: `${slug}.schematic.json`, source }, '*');
+      const onReady = (ev) => {
+        if (ev.source !== win || ev.data?.gizmoStudio !== 1 || ev.data.type !== 'ready') return;
+        window.removeEventListener('message', onReady);
+        win.postMessage({ gizmoStudio: 1, type: 'open', slug, doc }, ev.origin);
         showToast(`Sent '${slug}' to Gizmo Studio`);
       };
-      const onReady = (ev) => {
-        if (ev.data && ev.data.type === 'gizmo-studio-ready') {
-          window.removeEventListener('message', onReady);
-          sendHandoff();
-        }
-      };
       window.addEventListener('message', onReady);
-      setTimeout(() => {
-        window.removeEventListener('message', onReady);
-        sendHandoff();
-      }, 1500);
+      // Studio may take a while to load its packages; stop waiting after a minute.
+      setTimeout(() => window.removeEventListener('message', onReady), 60000);
     });
   }
 
