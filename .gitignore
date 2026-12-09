@@ -2,3 +2,5 @@
 /renders/
 /web/pkg/
 .DS_Store
+/crates/schem-gizmo-editor/target/
+/crates/schem-gizmo-editor/Cargo.lock

@@ -1,6 +1,8 @@
 [workspace]
 resolver = "2"
 members = ["crates/schem-layout", "crates/schem-cli", "crates/schem-wasm"]
+# Its own workspace: it depends on gizmos (by git), which the schem builds (and CI) do not need.
+exclude = ["crates/schem-gizmo-editor"]
 
 [workspace.package]
 edition = "2024"

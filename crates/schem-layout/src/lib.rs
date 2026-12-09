@@ -35,7 +35,8 @@ pub use router::{RoutedNet, RoutedSchematic, route_schematic};
 pub use spice::{export_spice, import_spice};
 pub use state::{apply_values_to_svg, evaluate_keyframes, unknown_keys};
 pub use svg_emit::{
-    PlacedLabel, generate_keyframes_json, place_labels, render_svg, render_svg_with_mode,
+    PlacedLabel, generate_keyframes_json, gizmo_view, place_labels, render_svg,
+    render_svg_with_mode,
 };
 pub use symbols::{
     ComponentProbeOption, ComponentStateInfo, all_component_pins, available_component_probes,

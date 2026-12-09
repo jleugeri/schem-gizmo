@@ -692,7 +692,8 @@ fn handle_connection(
                 let clean_svg = render_svg_with_mode(&body.schematic, &routed, false, false);
                 let kf = generate_keyframes_json(&body.schematic, &routed);
                 let rel_dir = format!("assets/{}", body.schematic.slug);
-                if let Err(e) = crate::gizmo_view::write_view(&root.join(&rel_dir), &clean_svg, &kf) {
+                if let Err(e) = crate::gizmo_view::write_view(&root.join(&rel_dir), &clean_svg, &kf)
+                {
                     return send_error(&mut stream, 400, &e);
                 }
                 saved.push(format!("{rel_dir}/view.svg"));

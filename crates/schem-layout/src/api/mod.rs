@@ -1397,7 +1397,10 @@ mod prune_tests {
         let mut s = spec_circuit();
         assert!(names(&s).contains(&"SMP".to_string()));
         assert!(names(&s).contains(&"lone".to_string()));
-        let pin = PinRef { comp: "M2".into(), pin: "d".into() };
+        let pin = PinRef {
+            comp: "M2".into(),
+            pin: "d".into(),
+        };
         apply_mutation(&mut s, MutationOp::DisconnectPin { pin });
         let n = names(&s);
         // The drawn net that fell to one pin goes; nets the edit did not touch stay.
@@ -1409,7 +1412,10 @@ mod prune_tests {
     #[test]
     fn a_virtual_net_left_with_one_pin_is_kept() {
         let mut s = spec_circuit();
-        let pin = PinRef { comp: "M2".into(), pin: "g".into() };
+        let pin = PinRef {
+            comp: "M2".into(),
+            pin: "g".into(),
+        };
         apply_mutation(&mut s, MutationOp::DisconnectPin { pin });
         assert!(names(&s).contains(&"ACK".to_string()));
         // Removing the last gate empties it, and then it goes.

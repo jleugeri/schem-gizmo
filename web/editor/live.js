@@ -881,11 +881,15 @@ window.addEventListener('DOMContentLoaded', async () => {
       let slug = state.schematic.slug || 'schematic';
       let svg = state.svgHtml;
       let keyframes = state.keyframes;
+      // The schematic travels along: a Studio with the schem instance editor keeps it as the
+      // view's source and generates the drawing from it (others take svg + keyframes as is).
+      let source = JSON.stringify(state.schematic, null, 2) + '\n';
       if (backend.mode === 'wasm' && backend.session) {
         const assets = JSON.parse(backend.session.export_assets(JSON.stringify(state.schematic)));
         slug = assets.slug || slug;
         svg = assets.svg;
         keyframes = assets.keyframes;
+        source = assets.schematic_json || source;
       }
       const studioUrl =
         new URLSearchParams(window.location.search).get('studio') ||
@@ -899,7 +903,7 @@ window.addEventListener('DOMContentLoaded', async () => {
       const sendHandoff = () => {
         if (sent) return;
         sent = true;
-        win.postMessage({ type: 'gizmo-handoff', slug, svg, keyframes }, '*');
+        win.postMessage({ type: 'gizmo-handoff', slug, svg, keyframes, sourceName: `${slug}.schematic.json`, source }, '*');
         showToast(`Sent '${slug}' to Gizmo Studio`);
       };
       const onReady = (ev) => {

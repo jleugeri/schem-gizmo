@@ -3,7 +3,7 @@ use std::path::Path;
 use schem_layout::{
     CompactCircuitSpec, MutationOp, Schematic, apply_mutation, auto_place,
     build_schematic_from_spec, check_layout, export_spice, generate_keyframes_json, import_spice,
-    import_xschem, list_symbols_json, render_svg_with_mode, route_schematic, unknown_keys,
+    import_xschem, list_symbols_json, route_schematic, unknown_keys,
 };
 use serde_json::{Value as JsonValue, json};
 
@@ -474,9 +474,7 @@ pub(super) fn handle_tool_call(
                 .and_then(|v| v.as_bool())
                 .unwrap_or(true)
             {
-                let routed = route_schematic(&schem);
-                let clean_svg = render_svg_with_mode(&schem, &routed, false, false);
-                let kf = generate_keyframes_json(&schem, &routed);
+                let (clean_svg, kf) = schem_layout::gizmo_view(&schem);
                 match crate::gizmo_view::write_view(&assets_dir, &clean_svg, &kf) {
                     Ok(paths) => saved.extend(paths.iter().map(|p| p.display().to_string())),
                     Err(e) => return tool_error(&e),

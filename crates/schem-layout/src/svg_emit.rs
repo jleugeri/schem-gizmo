@@ -704,6 +704,17 @@ fn probe_target_attrs(schem: &Schematic, probe: &Probe) -> String {
     }
 }
 
+/// A gizmo svg view of `schem`: the clean drawing and its keyframes (what a gizmo instance's
+/// `views/<slot>/view.svg` and `keyframes.json` hold). Used by `export_gizmo`, the editor's
+/// Studio hand-off and the `schem` gizmo instance editor, so they all write the same files.
+pub fn gizmo_view(schem: &Schematic) -> (String, JsonValue) {
+    let routed = crate::router::route_schematic(schem);
+    (
+        render_svg_with_mode(schem, &routed, false, false),
+        generate_keyframes_json(schem, &routed),
+    )
+}
+
 /// Render a routed [`Schematic`] into a clean, self-contained inline SVG string.
 /// When `show_grid` is `false`, renders a clean final gizmo SVG (no grid, no editor hit targets or hover cursors).
 pub fn render_svg(schem: &Schematic, routed: &RoutedSchematic, show_grid: bool) -> String {

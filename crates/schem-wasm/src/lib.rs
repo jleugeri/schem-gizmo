@@ -1,7 +1,6 @@
 use schem_layout::{
     MutationOp, Schematic, SessionHistory, apply_mutation, auto_place, build_render_payload,
-    export_spice, generate_keyframes_json, import_spice, import_xschem, list_symbols_json,
-    render_svg_with_mode, route_schematic,
+    export_spice, import_spice, import_xschem, list_symbols_json,
 };
 use serde::Deserialize;
 use wasm_bindgen::prelude::*;
@@ -182,9 +181,7 @@ impl SchemSession {
             serde_json::from_str(schematic_json)
                 .map_err(|e| JsValue::from_str(&format!("Invalid schematic JSON: {e}")))?
         };
-        let routed = route_schematic(&schem);
-        let svg = render_svg_with_mode(&schem, &routed, false, false);
-        let keyframes = generate_keyframes_json(&schem, &routed);
+        let (svg, keyframes) = schem_layout::gizmo_view(&schem);
         let schematic_pretty = serde_json::to_string_pretty(&schem).unwrap_or_default() + "\n";
         Ok(serde_json::json!({
             "slug": schem.slug,

@@ -1,0 +1,16 @@
+[package]
+name = "schem-gizmo-editor"
+version = "0.4.0"
+edition = "2024"
+license = "MIT"
+description = "schem as a Gizmo Studio instance editor: a schematic source generates a gizmo's svg view"
+
+[dependencies]
+# gizmos' plugin interface, by git. A Studio that includes this crate (gizmos' `studio.toml`,
+# `gizmo build-studio`) patches it to its own gizmos, so both see one plugin interface.
+gizmo-plugin = { git = "https://github.com/jleugeri/gizmos" }
+schem-layout = { path = "../schem-layout" }
+serde_json = "1"
+
+# A workspace of its own, outside schem's: building schem (and its CI) never fetches gizmos.
+[workspace]

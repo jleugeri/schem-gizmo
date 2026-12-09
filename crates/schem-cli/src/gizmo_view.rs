@@ -11,7 +11,10 @@ pub fn write_view(dir: &Path, svg: &str, keyframes: &JsonValue) -> Result<[PathB
     let svg_p = dir.join("view.svg");
     let kf_p = dir.join("keyframes.json");
     std::fs::write(&svg_p, svg).map_err(|e| format!("{}: {e}", svg_p.display()))?;
-    std::fs::write(&kf_p, serde_json::to_string_pretty(keyframes).unwrap() + "\n")
-        .map_err(|e| format!("{}: {e}", kf_p.display()))?;
+    std::fs::write(
+        &kf_p,
+        serde_json::to_string_pretty(keyframes).unwrap() + "\n",
+    )
+    .map_err(|e| format!("{}: {e}", kf_p.display()))?;
     Ok([svg_p, kf_p])
 }
