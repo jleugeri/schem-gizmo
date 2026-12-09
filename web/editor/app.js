@@ -57,6 +57,13 @@ const backend = {
 
 const DRAFT_STORAGE_KEY = 'schem-wasm-draft-v1';
 
+// Embedded (`?embed=1`): Gizmo Studio's editor for `schem/schematic@1` blocks, in a frame, over
+// Studio's editor protocol v1 (gizmos' docs/packages.md): `ready` goes to the parent, the
+// schematic comes in `load` and every edit goes back as `change`. Studio may be on another origin.
+const EMBED = new URLSearchParams(window.location.search).get('embed') === '1';
+const PROTOCOL = 1;
+let studioOrigin = null;
+
 function downloadTextFile(filename, text, mime = 'text/plain;charset=utf-8') {
   const url = URL.createObjectURL(new Blob([text], { type: mime }));
   const a = document.createElement('a');
@@ -68,6 +75,10 @@ function downloadTextFile(filename, text, mime = 'text/plain;charset=utf-8') {
 
 function saveWasmDraft(schem) {
   if (backend.mode !== 'wasm' || !schem) return;
+  if (EMBED) {
+    if (studioOrigin) window.parent.postMessage({ gizmoEditor: PROTOCOL, type: 'change', value: schem }, studioOrigin);
+    return;
+  }
   try {
     localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(schem));
   } catch (_) {}
@@ -76,6 +87,7 @@ function saveWasmDraft(schem) {
 async function initBackend() {
   const params = new URLSearchParams(window.location.search);
   const forceWasm =
+    EMBED ||
     params.get('mode') === 'wasm' ||
     window.location.hostname.endsWith('github.io');
 
@@ -92,11 +104,26 @@ async function initBackend() {
     } catch (_) {}
   }
 
-  const wasmUrl = new URL('./pkg/schem_wasm.js', window.location.href).href;
-  const mod = await import(wasmUrl);
+  const mod = await import(new URL('./pkg/schem_wasm.js', window.location.href).href);
   await mod.default();
   backend.session = new mod.SchemSession();
   backend.mode = 'wasm';
+
+  if (EMBED) {
+    document.body.classList.add('embedded');
+    const value = await new Promise((resolve) => {
+      window.addEventListener('message', function onLoad(ev) {
+        const m = ev.data;
+        if (ev.source !== window.parent || m?.gizmoEditor !== PROTOCOL || m.type !== 'load') return;
+        window.removeEventListener('message', onLoad);
+        studioOrigin = ev.origin;
+        resolve(m.value);
+      });
+      window.parent.postMessage({ gizmoEditor: PROTOCOL, type: 'ready', types: ['schem/schematic@1'] }, '*');
+    });
+    if (value) backend.session.load_schematic_json(JSON.stringify(value), state.showGrid);
+    return;
+  }
 
   try {
     const saved = localStorage.getItem(DRAFT_STORAGE_KEY);

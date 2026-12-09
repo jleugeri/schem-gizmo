@@ -10,7 +10,7 @@ Rust schematic layout engine, CLI, infinite-canvas browser editor, and MCP serve
 | `crates/schem-wasm` | Browser WASM wrapper (`SchemSession`) over `schem-layout` for serverless editing and static hosting. |
 | `crates/schem-cli` | `schem` binary: CLI subcommands, localhost HTTP editor server (`schem editor`), and stdio JSON-RPC 2.0 MCP server (`schem mcp`). |
 | `web/` | Modular browser editor (`schem-editor.html`, `web/editor/{editor.css,app.js,canvas.js,sidebar.js,live.js}`), shared `keyframe-runtime.js`, and bundled KaTeX assets (`web/katex/`). |
-| `crates/schem-gizmo-editor` | schem as a Gizmo Studio **instance editor** (a `.schematic.json` source generates a gizmo's svg view). gizmos' `gizmo` CLI and its hosted Studio include it (by git). |
+| `crates/schem-gizmo-editor` | schem as a Gizmo Studio **instance editor** (a `.schematic.json` source generates a gizmo's svg view); its Studio UI is this repo's web editor (`web/`, embedded with `?embed=1`). gizmos' `gizmo` CLI and its hosted Studio include it (by git). |
 | `scripts/` | `build-web.sh` (builds and `wasm-opt`-optimizes `schem-wasm` into `web/pkg/`) |
 | `symbols/` | CircuiTikZ vector symbol library (`circuitikz_common.svg`). |
 | `circuits/` | Saved `.schematic.json` project files and example `.sch` input. |
@@ -54,7 +54,7 @@ Open `http://127.0.0.1:8001/schem-editor.html?mode=wasm` (the `?mode=wasm` flag 
 
 To animate or publish your schematic (sliders via `keyframe-inspector`, protocol state machines via `fsm`, or SPICE waveform playback via `trace-player`), click **Open in Studio →** in the topbar. It transfers `{ slug, svg, keyframes }` directly to [Gizmo Studio](https://jleugeri.github.io/gizmos/studio.html) over `postMessage` (pass `?studio=http://127.0.0.1:8000/studio.html` to target a local Studio instance). For a plain static diagram, use `File ▾ → Save Schematic & Export SVG` or `schem render`.
 
-The hand-off also sends the schematic itself. Gizmo Studio (hosted, or `gizmo studio` from gizmos) has the `schem` instance editor: the instance keeps it as `views/<slot>/view.schematic.json` and the drawing is generated from it (shown read-only; drop a new `.schematic.json` on the view to replace it). In a gizmo project:
+The hand-off also sends the schematic itself. Gizmo Studio (hosted, or `gizmo studio` from gizmos) has the `schem` instance editor: the instance keeps it as `views/<slot>/view.schematic.json` and the drawing is generated from it. In Studio, the view's **Edit schematic…** (or **New schematic…** on a view without one) opens this editor inside Studio on that instance's schematic; edits regenerate the drawing. In a gizmo project:
 
 ```bash
 gizmo studio path/to/project      # Studio on the project

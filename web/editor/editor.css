@@ -662,3 +662,8 @@ body.preview-mode #stageViewport.note-mode #svgHost .schem-net { pointer-events:
 }
 .note-row .note-row-del:hover { color: #b91c1c; }
 .note-row.gone .note-row-text { opacity: 0.5; }
+
+/* Embedded in Gizmo Studio: Studio holds the schematic, so no hand-off to it. */
+body.embedded #btnOpenStudio {
+  display: none;
+}

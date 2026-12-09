@@ -1,0 +1,16 @@
+[package]
+name = "schem-gizmo"
+version = "0.5.0"
+edition = "2024"
+license = "MIT"
+description = "schem as a gizmo component: schematics (`schem/schematic@1`) that draw a gizmo's keyed SVG view"
+
+[dependencies]
+# gizmos' package contract, by git. A gizmo that includes this crate and works on gizmos side by
+# side patches it to its own checkout, so both see one contract.
+gizmo-package = { git = "https://github.com/jleugeri/gizmos" }
+schem-layout = { path = "../schem-layout" }
+serde_json = "1"
+
+# A workspace of its own, outside schem's: building schem (and its CI) never fetches gizmos.
+[workspace]
