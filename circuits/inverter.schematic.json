@@ -120,7 +120,6 @@
     {
       "id": "n_x",
       "name": "x",
-      "label_tex": "x",
       "pins": [
         {
           "comp": "Vin",

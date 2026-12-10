@@ -927,7 +927,7 @@ impl Schematic {
                 Net {
                     id: "n_x".into(),
                     name: "x".into(),
-                    label_tex: Some("x".into()),
+                    label_tex: None,
                     pins: vec![
                         PinRef::new("Vin", "p"),
                         PinRef::new("port_x", "p"),

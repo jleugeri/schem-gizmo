@@ -4,7 +4,7 @@
 export const CANVAS = `
 <header class="topbar">
   <div class="menu-wrap edit-only">
-    <button type="button" id="btnFileMenu" title="File operations">File ▾</button>
+    <button type="button" class="tb-btn" id="btnFileMenu" title="File: new, open, save, import, export"><svg class="tb-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>File ▾</button>
     <div class="dropdown-menu hidden" id="fileMenu">
       <button type="button" class="dropdown-item" id="btnNewSchem">New Blank Schematic</button>
       <button type="button" class="dropdown-item" id="btnSave">
@@ -29,13 +29,13 @@ export const CANVAS = `
 
   <input type="file" id="schFileInput" class="hidden" accept=".sch,.sp,.cir,.spice,.net">
   <div class="add-wrap edit-only">
-    <button type="button" id="btnAddMenu" title="Add component or block">+ Add ▾</button>
+    <button type="button" class="tb-btn" id="btnAddMenu" title="Add a component or block"><svg class="tb-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add ▾</button>
     <div class="palette-popover hidden" id="addPalette"></div>
   </div>
-  <button type="button" class="edit-only" id="btnWireMode" title="Click pins or nets to wire them (W)">Wire (W)</button>
+  <button type="button" class="tb-btn edit-only" id="btnWireMode" title="Wire (W): click pins or nets to connect them"><svg class="tb-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="18" r="2"/><circle cx="19" cy="6" r="2"/><path d="M7 18h5V6h5"/></svg>Wire</button>
   <div class="sep edit-only"></div>
 
-  <button type="button" class="edit-only" id="btnAutoPlace">Auto-Place</button>
+  <button type="button" class="tb-btn edit-only" id="btnAutoPlace" title="Place and route everything that is not locked"><svg class="tb-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21l10-10"/><path d="M15 3v3M15 12v3M10.5 7.5h-2M21.5 7.5h-2M18.5 4l-1.5 1.5M18.5 11l-1.5-1.5M11.5 4l1.5 1.5"/></svg>Auto-place</button>
   <button type="button" class="icon-btn edit-only" id="btnUndo" title="Undo (Cmd/Ctrl+Z)" aria-label="Undo" disabled>
     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
   </button>
@@ -44,16 +44,16 @@ export const CANVAS = `
   </button>
   <div class="sep edit-only"></div>
 
-  <button type="button" class="edit-only" id="btnToggleHops" title="Toggle straight crossings vs curved bridge hops">Crossings: Straight</button>
-  <button type="button" class="active edit-only" id="btnToggleRails" title="Horizontally align local VDD/GND symbols">Align Supplies: On</button>
-  <button type="button" class="active edit-only" id="btnTogglePortSymbols" title="Draw input ports as pentagons and output ports as diamonds">Port Symbols: On</button>
-  <button type="button" class="edit-only" id="btnProbeVis" title="Toggle showing probes only for the selected item vs all probes">Probes: Selected</button>
-  <button type="button" class="active edit-only" id="btnToggleGrid">Grid</button>
+  <button type="button" class="icon-btn edit-only" id="btnToggleHops" aria-label="Crossings as hops"><svg class="tb-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13h5a4 4 0 0 1 8 0h5M12 3v18"/></svg></button>
+  <button type="button" class="icon-btn active edit-only" id="btnToggleRails" aria-label="Align supplies"><svg class="tb-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M7 6v6M17 6v6M4 12h6M14 12h6M5 15h4M15 15h4M6 18h2M16 18h2"/></svg></button>
+  <button type="button" class="icon-btn active edit-only" id="btnTogglePortSymbols" aria-label="Port symbols"><svg class="tb-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h10l5 5-5 5H3z"/></svg></button>
+  <button type="button" class="icon-btn edit-only" id="btnProbeVis" aria-label="Show all probes"><svg class="tb-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.5"/></svg></button>
+  <button type="button" class="icon-btn active edit-only" id="btnToggleGrid" title="Grid" aria-label="Grid"><svg class="tb-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v16H4zM4 10h16M4 16h16M10 4v16M16 4v16"/></svg></button>
 
   <div class="spacer"></div>
-  <button type="button" id="btnOpenStudio" title="Open this schematic in Gizmo Studio, as a figure with a slider per probe">Open in Studio →</button>
-  <button type="button" id="btnPreviewMode" title="Pure preview mode (P): clean view with live signal controls">Preview</button>
-  <button type="button" id="btnNote" class="hidden" title="Annotate (N): click a spot to pin a note (for Claude, or as an explanation)">Annotate</button>
+  <button type="button" class="tb-btn" id="btnOpenStudio" title="Open this schematic in Gizmo Studio, as a figure with a slider per probe"><svg class="tb-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>Studio</button>
+  <button type="button" class="tb-btn" id="btnPreviewMode" title="Preview (P): a clean view with live signal controls"><svg class="tb-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4l12 8-12 8z"/></svg>Preview</button>
+  <button type="button" id="btnNote" class="tb-btn hidden" title="Annotate (N): click a spot to pin a note (for Claude, or as an explanation)"><svg class="tb-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H10l-6 4z"/></svg>Annotate</button>
   <span id="liveBadge" class="badge ok hidden" title="Shared with the MCP session: changes from Claude appear here">live</span>
   <span id="issuesBadge" class="badge ok edit-only" title="Layout issues (click to list)" style="cursor:pointer">no issues</span>
   <span id="routeBadge" class="badge ok edit-only">0 crossings</span>

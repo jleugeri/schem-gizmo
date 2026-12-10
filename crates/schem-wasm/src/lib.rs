@@ -40,13 +40,23 @@ impl Default for SchemSession {
 impl SchemSession {
     #[wasm_bindgen(constructor)]
     pub fn new() -> Self {
-        let init = Schematic::inverter_example();
+        let init = Schematic::blank("untitled", "Untitled");
         let mut history = SessionHistory::new(50);
         history.set_initial(init.clone());
         Self {
             current: init,
             history,
         }
+    }
+
+    /// One symbol drawn alone (`schem_layout::symbol_preview_svg`): `{ svg, footprint: [w, h] }`
+    /// as JSON, `spec` a component without an id (`{ "kind": "nmos" }`).
+    pub fn symbol_svg(&self, spec_json: &str, cell_px: f32) -> Result<String, JsValue> {
+        let spec: serde_json::Value =
+            serde_json::from_str(spec_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+        let (svg, (w, h)) =
+            schem_layout::symbol_preview_svg(&spec, cell_px).map_err(|e| JsValue::from_str(&e))?;
+        Ok(serde_json::json!({ "svg": svg, "footprint": [w, h] }).to_string())
     }
 
     pub fn list_symbols(&self) -> String {
@@ -200,8 +210,13 @@ mod tests {
     #[test]
     fn session_mutates_undoes_redoes_and_exports_assets() {
         let mut sess = SchemSession::new();
-        let initial = sess.current_payload(true);
-        assert!(initial.contains("cmos-inverter"));
+        assert!(sess.current.components.is_empty(), "a new session is empty");
+        let inverter = serde_json::to_string(&Schematic::inverter_example()).unwrap();
+        sess.load_schematic_json(&inverter, true).unwrap();
+        assert!(sess.current_payload(true).contains("cmos-inverter"));
+        let sym: serde_json::Value =
+            serde_json::from_str(&sess.symbol_svg(r#"{"kind":"nmos"}"#, 24.0).unwrap()).unwrap();
+        assert!(sym["svg"].as_str().unwrap().starts_with("<g"));
 
         let auto_req = serde_json::json!({
             "schematic": sess.current,

@@ -498,7 +498,7 @@ fn handle_connection(
                 {
                     parsed
                 } else {
-                    Schematic::inverter_example()
+                    Schematic::blank("untitled", "Untitled")
                 };
                 live.set_initial(s.clone());
                 s

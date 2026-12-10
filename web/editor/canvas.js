@@ -1,5 +1,5 @@
 import { $ } from './host.js';
-import { SVG_NS, renderAllKatex, showToast, state } from './app.js';
+import { SVG_NS, renderAllKatex, showToast, state, symbolSpec, symbolSvg } from './app.js';
 import { clearSelection, mutate, selectComponent, selectMultiple, selectNet, selectPin } from './sidebar.js';
 import { drawIssueAndNoteMarkers } from './live.js';
 
@@ -1029,6 +1029,24 @@ export function setupInfiniteViewport() {
       const rawGy = Math.round((p.y - oy) / cellPx - h / 2);
       const dummy = { id: '__new__', kind: state.placingSpec.kind, gx: rawGx, gy: rawGy, rot: 0, block_pins: [] };
       const [gx, gy] = findNearestLegalGrid(dummy, rawGx, rawGy);
+      // The component itself, faint, where it would land (drawn by schem's renderer).
+      const sym = symbolSvg(symbolSpec(state.placingSpec), cellPx);
+      if (sym) {
+        const key = `${state.placingSpec.kind}:${state.placingSpec.port_side || ''}:${cellPx}`;
+        let ghost = svg.querySelector('#placeGhost');
+        if (!ghost || ghost.dataset.key !== key) {
+          ghost?.remove();
+          ghost = document.createElementNS(SVG_NS, 'g');
+          ghost.setAttribute('id', 'placeGhost');
+          ghost.dataset.key = key;
+          ghost.setAttribute('opacity', '0.4');
+          ghost.setAttribute('pointer-events', 'none');
+          ghost.innerHTML = sym.svg;
+          svg.appendChild(ghost);
+        }
+        ghost.setAttribute('transform', `translate(${(ox + gx * cellPx).toFixed(1)},${(oy + gy * cellPx).toFixed(1)})`);
+        return;
+      }
       let placeGhost = svg.querySelector('#placeGhost');
       if (!placeGhost) {
         placeGhost = document.createElementNS(SVG_NS, w > 0 ? 'rect' : 'circle');

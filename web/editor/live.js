@@ -911,7 +911,7 @@ export function bindLive() {
         };
         const studioUrl =
           new URLSearchParams(window.location.search).get('studio') ||
-          'https://jleugeri.github.io/gizmo-studio/studio.html';
+          'https://leugering.science/gizmo-studio/studio.html';
         const win = window.open(studioUrl, '_blank');
         if (!win) {
           showToast('Popup blocked — allow popups to open Gizmo Studio');

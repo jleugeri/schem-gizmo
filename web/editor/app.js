@@ -302,24 +302,49 @@ export function applyResponse(data) {
   updateLiveUi();
 }
 
+// One symbol drawn alone by schem's own renderer (schem-layout's `symbol_preview_svg`, through
+// the session): `{ svg, footprint }`, its group drawn as if placed at grid (0, 0). Null without a
+// WASM session (the server-backed page), whose callers then draw a plain outline.
+const symbolCache = new Map();
+
+/** A palette item as the component it adds: `{ kind, port_side? }`. */
+export const symbolSpec = (item) => ({ kind: item.kind, ...(item.port_side ? { port_side: item.port_side } : {}) });
+
+export function symbolSvg(spec, cellPx) {
+  const s = backend.mode === 'wasm' ? backend.session : null;
+  if (!s?.symbol_svg) return null;
+  const key = `${JSON.stringify(spec)}@${cellPx}`;
+  if (!symbolCache.has(key)) {
+    try {
+      symbolCache.set(key, JSON.parse(s.symbol_svg(JSON.stringify(spec), cellPx)));
+    } catch {
+      symbolCache.set(key, null);
+    }
+  }
+  return symbolCache.get(key);
+}
+
+/** An icon toggle: pressed or not, with its state in the tooltip. */
+function toggleButton(id, on, title) {
+  const b = $(id);
+  b.classList.toggle('active', on);
+  b.setAttribute('aria-pressed', String(on));
+  b.title = title;
+}
+
 export function updateToolbarToggles() {
   const opts = state.schematic?.options || {};
   const isHop = opts.crossing_style === 'hop';
-  $('btnToggleHops').textContent = isHop ? 'Crossings: Hop' : 'Crossings: Straight';
-  $('btnToggleHops').classList.toggle('active', isHop);
+  toggleButton('btnToggleHops', isHop, isHop ? 'Crossings: hops (click for straight)' : 'Crossings: straight (click for hops)');
 
   const align = !!opts.align_local_supplies;
-  $('btnToggleRails').textContent = align ? 'Align Supplies: On' : 'Align Supplies: Off';
-  $('btnToggleRails').classList.toggle('active', align);
+  toggleButton('btnToggleRails', align, `Align VDD/GND symbols: ${align ? 'on' : 'off'}`);
 
   const portSyms = opts.port_dir_symbols !== false;
-  $('btnTogglePortSymbols').textContent = portSyms ? 'Port Symbols: On' : 'Port Symbols: Off';
-  $('btnTogglePortSymbols').classList.toggle('active', portSyms);
+  toggleButton('btnTogglePortSymbols', portSyms, `Port symbols (inputs as pentagons, outputs as diamonds): ${portSyms ? 'on' : 'off'}`);
 
-  $('btnProbeVis').textContent = state.showAllProbes ? 'Probes: All' : 'Probes: Selected';
-  $('btnProbeVis').classList.toggle('active', state.showAllProbes);
-
-  $('btnToggleGrid').classList.toggle('active', state.showGrid);
+  toggleButton('btnProbeVis', state.showAllProbes, state.showAllProbes ? 'Probes: all shown' : 'Probes: only the selection’s');
+  toggleButton('btnToggleGrid', state.showGrid, `Grid: ${state.showGrid ? 'on' : 'off'}`);
   $('btnUndo').disabled = !state.history?.can_undo;
   $('btnRedo').disabled = !state.history?.can_redo;
 

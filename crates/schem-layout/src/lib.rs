@@ -41,7 +41,7 @@ pub use svg_emit::{
 pub use symbols::{
     ComponentProbeOption, ComponentStateInfo, all_component_pins, available_component_probes,
     available_component_states, pin_positive_current_flows_out,
-    pin_positive_current_flows_out_comp,
+    pin_positive_current_flows_out_comp, symbol_preview_svg,
 };
 pub use xschem::import_xschem;
 

@@ -142,11 +142,13 @@
   button.danger { color: var(--err); border-color: #fecaca; }
   button.danger:hover { background: var(--err-bg); }
   .add-wrap { position: relative; display: inline-flex; }
+  .tb-btn { display: inline-flex; align-items: center; gap: 5px; }
+  .tb-svg { flex-shrink: 0; }
   .palette-popover {
     position: absolute;
     top: calc(100% + 6px);
     left: 0;
-    width: 340px;
+    width: 380px;
     max-height: 70vh;
     overflow-y: auto;
     background: var(--surface);
@@ -171,11 +173,17 @@
     gap: 4px;
   }
   .palette-btn {
-    justify-content: center;
-    padding: 5px 6px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 3px;
+    padding: 5px 6px 6px;
     font-size: 11px;
     text-align: center;
   }
+  .palette-name { line-height: 1.2; }
+  .palette-sym { width: 100%; height: 40px; pointer-events: none; }
   .stage-viewport.placing-mode, .stage-viewport.wire-mode { cursor: crosshair; }
   .stage-viewport.wire-mode .html-label-item,
   .stage-viewport.placing-mode .html-label-item { pointer-events: none; }

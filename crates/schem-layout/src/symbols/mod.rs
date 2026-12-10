@@ -684,6 +684,32 @@ pub fn component_center_grid(c: &Component) -> GridPoint {
     GridPoint::new(c.gx + w / 2, c.gy + h / 2)
 }
 
+/// One symbol drawn alone, as the schematic draws it (a palette icon, the faint component that
+/// follows the mouse while placing): its SVG group, drawn as if placed at grid `(0, 0)`, and its
+/// footprint in grid units. `spec` is a component without an id: `{ "kind": "nmos" }`, plus
+/// `port_side`, `rot`, … as in a schematic.
+pub fn symbol_preview_svg(
+    spec: &serde_json::Value,
+    cell_px: f32,
+) -> Result<(String, (i32, i32)), String> {
+    let mut v = spec.clone();
+    let obj = v.as_object_mut().ok_or("a symbol is an object")?;
+    obj.insert("id".into(), "preview".into());
+    obj.entry("gx").or_insert(0.into());
+    obj.entry("gy").or_insert(0.into());
+    let c: Component = serde_json::from_value(v).map_err(|e| format!("not a symbol: {e}"))?;
+    let center = component_center_grid(&c);
+    let svg = render_symbol_svg(
+        &c,
+        center.x as f32 * cell_px,
+        center.y as f32 * cell_px,
+        cell_px,
+        &std::collections::BTreeSet::new(),
+        false,
+    );
+    Ok((svg, c.footprint()))
+}
+
 /// Exact integer half-cell grid vertex for a component's named pin.
 pub fn pin_grid_pos(c: &Component, pin: &str) -> Option<GridPoint> {
     if c.nest.expanded {
@@ -878,4 +904,21 @@ pub fn pin_stub_world(
         return None;
     }
     Some((end, (end.0 + dir.0 * len, end.1 + dir.1 * len)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_symbol_draws_alone() {
+        for kind in ComponentKind::ALL {
+            let spec = serde_json::json!({ "kind": kind });
+            let (svg, _) = symbol_preview_svg(&spec, 24.0).expect("draws");
+            assert!(svg.starts_with("<g"), "{kind:?}: {svg}");
+        }
+        let (_, fp) = symbol_preview_svg(&serde_json::json!({ "kind": "nmos" }), 24.0).unwrap();
+        assert!(fp.0 > 0 && fp.1 > 0);
+        assert!(symbol_preview_svg(&serde_json::json!({ "kind": "warp_drive" }), 24.0).is_err());
+    }
 }

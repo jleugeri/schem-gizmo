@@ -43,11 +43,6 @@ pub const EDITOR: Editor = Editor {
 /// sidebar's sections: the selection's inspector, probes, nets and components.
 pub const VIEWS: [&str; 5] = ["canvas", "selection", "probes", "nets", "components"];
 
-#[cfg(feature = "packages")]
-mod circuit;
-#[cfg(feature = "packages")]
-pub use circuit::{CIRCUIT_FSM, circuit_fsm};
-
 /// The editor's layout session, exported by the WASM module that includes this crate.
 #[cfg(feature = "editor")]
 pub use schem_wasm::SchemSession;
@@ -109,7 +104,7 @@ impl SchemDrawing {
 impl Component for SchemDrawing {
     fn blocks(&self) -> Vec<Block> {
         let blank = Schematic::blank(self.slot.clone(), "Untitled");
-        let b = Block::opaque(&self.at(), SCHEMATIC, &format!("Schematic ({})", self.slot))
+        let b = Block::opaque(&self.at(), SCHEMATIC, "Schematic")
             .main()
             .default_value(serde_json::to_value(blank).expect("schematic serializes"));
         vec![if self.required { b } else { b.optional() }]

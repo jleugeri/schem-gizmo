@@ -1,5 +1,5 @@
 import { $, listen } from './host.js';
-import { apiPost, applyResponse, showToast, state, updateToolbarToggles } from './app.js';
+import { SVG_NS, apiPost, applyResponse, showToast, state, symbolSpec, symbolSvg, updateToolbarToggles } from './app.js';
 import { applyCamera, compFootprint, fitCameraToSchematic, highlightSelections, setHoverFocus, setPlacingSpec, setWireMode, updateProbeVisibility, zoomAtViewportPoint } from './canvas.js';
 import { closeNoteModal, setNoteMode, setPreviewMode } from './live.js';
 
@@ -716,10 +716,16 @@ export function bindSidebar() {
       const grid = document.createElement('div');
       grid.className = 'palette-grid';
       items.forEach((item) => {
+        // A card: the name over the symbol (drawn when the gallery first opens, see drawPalette).
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'palette-btn';
-        b.textContent = item.label;
+        b.title = `Add ${item.label}: click, then click where it goes (Shift keeps adding)`;
+        const name = document.createElement('span');
+        name.className = 'palette-name';
+        name.textContent = item.label;
+        b.append(name);
+        b._spec = symbolSpec(item);
         b.addEventListener('click', (ev) => {
           ev.stopPropagation();
           setPlacingSpec(item);
@@ -730,10 +736,31 @@ export function bindSidebar() {
     });
   })();
 
+  // Each card's symbol, drawn by schem's renderer once the gallery is on screen (its size comes
+  // from the drawing's own bounds).
+  function drawPalette() {
+    for (const b of $('addPalette').querySelectorAll('.palette-btn')) {
+      if (b.querySelector('svg')) continue;
+      const sym = symbolSvg(b._spec, 24);
+      if (!sym) continue;
+      const svg = document.createElementNS(SVG_NS, 'svg');
+      svg.setAttribute('class', 'palette-sym');
+      svg.setAttribute('aria-hidden', 'true');
+      svg.innerHTML = sym.svg;
+      b.append(svg);
+      const box = svg.getBBox();
+      if (box.width || box.height) {
+        const pad = 2;
+        svg.setAttribute('viewBox', `${box.x - pad} ${box.y - pad} ${box.width + 2 * pad} ${box.height + 2 * pad}`);
+      }
+    }
+  }
+
   $('btnAddMenu').addEventListener('click', (ev) => {
     ev.stopPropagation();
     $('fileMenu').classList.add('hidden');
     $('addPalette').classList.toggle('hidden');
+    if (!$('addPalette').classList.contains('hidden')) drawPalette();
   });
   listen(window, 'click', (ev) => {
     if (!ev.target.closest('.add-wrap')) $('addPalette').classList.add('hidden');
