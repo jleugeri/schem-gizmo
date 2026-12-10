@@ -6,7 +6,7 @@ exclude = ["crates/schem-gizmo"]
 
 [workspace.package]
 edition = "2024"
-version = "0.7.0"
+version = "0.9.0"
 license = "MIT"
 
 [workspace.dependencies]

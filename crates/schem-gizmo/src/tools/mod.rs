@@ -351,6 +351,41 @@ fn call(name: &str, v: &mut Value, args: &Value) -> Result<ToolResult, String> {
     }
 }
 
+/// Which way a positive value of each current key runs. Transistor pins follow ngspice's device
+/// currents (`@mp[id]` > 0 while a PMOS drain drives its net); sources and supplies count the
+/// current they deliver, where SPICE's `i(Vx)` counts it into `+` (so a recorded `i(Vx)` needs a
+/// minus sign).
+fn current_directions(s: &Schematic) -> Value {
+    let mut out = serde_json::Map::new();
+    for p in &s.probes {
+        let schem_layout::ir::ProbeKind::Current { comp_id, pin } = &p.kind else {
+            continue;
+        };
+        let Some(c) = s.component(comp_id) else {
+            continue;
+        };
+        if pin == "thru" {
+            out.insert(
+                format!("i({comp_id})"),
+                Value::String(format!("through {comp_id}, from its n to its p")),
+            );
+            continue;
+        }
+        let text = {
+            let net = s
+                .net_for_pin(comp_id, pin)
+                .map_or("its net", |n| n.name.as_str());
+            if schem_layout::symbols::pin_positive_current_flows_out_comp(c, pin) {
+                format!("out of {comp_id}.{pin} into {net}")
+            } else {
+                format!("from {net} into {comp_id}.{pin}")
+            }
+        };
+        out.insert(format!("i({comp_id}:{pin})"), Value::String(text));
+    }
+    Value::Object(out)
+}
+
 fn keys_of(kf: &Value) -> Vec<String> {
     kf.get("keys")
         .and_then(Value::as_object)
@@ -421,6 +456,7 @@ fn summary(action: &str, s: &Schematic) -> Value {
         "issues": { "errors": count("error"), "warnings": count("warn"), "top": top },
         "placement": placement,
         "keys": keys_of(&generate_keyframes_json(s, &routed)),
+        "currents": current_directions(s),
         "open_notes": s.annotations.iter().filter(|n| !n.resolved).count(),
     })
 }
@@ -432,6 +468,23 @@ mod tests {
     fn run(name: &str, v: &mut Value, args: Value) -> ToolResult {
         let t = tools().into_iter().find(|t| t.name == name).unwrap();
         (t.run)(v, &args).unwrap()
+    }
+
+    #[test]
+    fn the_summary_says_which_way_each_current_runs() {
+        let mut v = Value::Null;
+        let r = run(
+            "build_circuit",
+            &mut v,
+            json!({
+                "components": [{ "id": "Mp", "kind": "pmos" }, { "id": "Mn", "kind": "nmos" }],
+                "nets": [{ "name": "out", "pins": ["Mp.d", "Mn.d"] }],
+                "probes": [{ "kind": "current", "target": "Mp.d" }, { "kind": "current", "target": "Mn.d" }]
+            }),
+        );
+        let c = &r.summary["currents"];
+        assert_eq!(c["i(Mp:d)"], "out of Mp.d into out", "{c}");
+        assert_eq!(c["i(Mn:d)"], "from out into Mn.d", "{c}");
     }
 
     #[test]

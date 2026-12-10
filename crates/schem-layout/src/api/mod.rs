@@ -517,14 +517,19 @@ fn apply_mutation_inner(schem: &mut Schematic, op: MutationOp) {
             // Only this port moves; everything else stays where it is.
             crate::placer::move_port_to_side(schem, &id, side);
         }
+        // A component's label, else a probe's (`get_labels` lists both).
         MutationOp::SetLabel { id, label_tex } => {
             if let Some(c) = schem.component_mut(&id) {
                 c.label_tex = label_tex;
+            } else if let Some(p) = schem.probe_mut(&id) {
+                p.label_tex = label_tex;
             }
         }
         MutationOp::SetLabelOffset { id, offset } => {
             if let Some(c) = schem.component_mut(&id) {
                 c.label_offset = offset;
+            } else if let Some(p) = schem.probe_mut(&id) {
+                p.label_offset = offset;
             }
         }
         MutationOp::AddNetWaypoint { net_id, gx, gy } => {
@@ -1377,6 +1382,34 @@ pub fn list_symbols_json() -> JsonValue {
 #[cfg(test)]
 mod place_weight_tests {
     use super::*;
+
+    #[test]
+    fn label_ops_reach_probe_labels_too() {
+        let mut s = crate::ir::Schematic::inverter_example();
+        s.probes.push(
+            serde_json::from_str(
+                r#"{"id":"v_y","kind":{"type":"voltage","net_id":"n_y"},"label_tex":"V_y","show_path_effect":true,"show_label":true}"#,
+            )
+            .unwrap(),
+        );
+        let id = "v_y".to_string();
+        let op = |json: String| serde_json::from_str::<MutationOp>(&json).unwrap();
+        apply_mutation(
+            &mut s,
+            op(format!(
+                r#"{{"op":"set_label_offset","id":"{id}","offset":[12,-8]}}"#
+            )),
+        );
+        apply_mutation(
+            &mut s,
+            op(format!(
+                r#"{{"op":"set_label","id":"{id}","label_tex":"V_a"}}"#
+            )),
+        );
+        let p = s.probes.iter().find(|p| p.id == id).unwrap();
+        assert_eq!(p.label_offset, Some([12.0, -8.0]));
+        assert_eq!(p.label_tex, "V_a");
+    }
 
     #[test]
     fn set_place_weights_merges_known_names_and_resets() {

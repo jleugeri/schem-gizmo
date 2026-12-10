@@ -52,7 +52,7 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "schem-cli"
-version = "0.7.0"
+version = "0.9.0"
 dependencies = [
  "schem-layout",
  "serde",
@@ -61,7 +61,7 @@ dependencies = [
 
 [[package]]
 name = "schem-layout"
-version = "0.7.0"
+version = "0.9.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -69,7 +69,7 @@ dependencies = [
 
 [[package]]
 name = "schem-wasm"
-version = "0.7.0"
+version = "0.9.0"
 dependencies = [
  "schem-layout",
  "serde",

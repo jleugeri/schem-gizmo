@@ -107,10 +107,19 @@ impl SchemDrawing {
 
 impl Component for SchemDrawing {
     fn blocks(&self) -> Vec<Block> {
-        let blank = Schematic::blank(self.slot.clone(), "Untitled");
+        // A required schematic starts blank; one a drawing is generated from starts as the
+        // example (an inverter), so the drawing shows something from the start.
+        let start = if self.required {
+            Schematic::blank(self.slot.clone(), "Untitled")
+        } else {
+            Schematic {
+                slug: self.slot.clone(),
+                ..Schematic::inverter_example()
+            }
+        };
         let b = Block::opaque(&self.at(), SCHEMATIC, "Schematic")
             .main()
-            .default_value(serde_json::to_value(blank).expect("schematic serializes"));
+            .default_value(serde_json::to_value(start).expect("schematic serializes"));
         vec![if self.required { b } else { b.optional() }]
     }
 
