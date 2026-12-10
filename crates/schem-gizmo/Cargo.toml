@@ -1,6 +1,6 @@
 [package]
 name = "schem-gizmo"
-version = "0.5.0"
+version = "0.7.0"
 edition = "2024"
 license = "MIT"
 description = "schem as a gizmo component: schematics (`schem/schematic@1`) that draw a gizmo's keyed SVG view"
@@ -15,12 +15,18 @@ schem-wasm = { path = "../schem-wasm", optional = true }
 gizmo-player = { git = "https://github.com/jleugeri/gizmos", features = ["package"], optional = true }
 
 [features]
-# schem's web editor for `schem/schematic@1` blocks, embedded (web/, without pkg/), with its
-# session (schem-wasm) compiled into the module that includes this crate: a Studio built with it
-# serves the editor itself. Leave it off in a gizmo's published runtime module.
+# schem's web editor for `schem/schematic@1` blocks (its files: `package.metadata.gizmo` below),
+# with its session (schem-wasm) compiled into the module that includes this crate. Leave it off in
+# a gizmo's published runtime module.
 editor = ["dep:schem-wasm"]
 # Packages built on schematics (`circuit_fsm`), with gizmos' player engines.
 packages = ["dep:gizmo-player"]
+
+# The editors this crate brings (`gizmo_package::Editor`, by id): the folder a Studio's build copies
+# next to its module (e.g. gizmo-studio's scripts/copy-web.py), relative to this file.
+[package.metadata.gizmo.editors.schem]
+path = "../../web"
+exclude = ["pkg"]
 
 # A workspace of its own, outside schem's: building schem (and its CI) never fetches gizmos.
 [workspace]

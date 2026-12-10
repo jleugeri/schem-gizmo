@@ -1,14 +1,19 @@
-function gridToSvg(gx, gy) {
+import { $, every, host, listen, onTeardown, viewRoots } from './host.js';
+import { SVG_NS, apiPost, applyResponse, backend, saveWasmDraft, showToast, state } from './app.js';
+import { setPlacingSpec, setWireMode, svgPointFromEvent, updateProbeVisibility } from './canvas.js';
+import { clearSelection, mutate, selectComponent } from './sidebar.js';
+
+export function gridToSvg(gx, gy) {
   return [state.svgMeta.ox + gx * state.svgMeta.cellPx, state.svgMeta.oy + gy * state.svgMeta.cellPx];
 }
-function svgToGrid(x, y) {
+export function svgToGrid(x, y) {
   return [Math.round((x - state.svgMeta.ox) / state.svgMeta.cellPx), Math.round((y - state.svgMeta.oy) / state.svgMeta.cellPx)];
 }
-function escapeHtml(t) {
+export function escapeHtml(t) {
   return String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 }
 
-function drawIssueAndNoteMarkers(svg) {
+export function drawIssueAndNoteMarkers(svg) {
   svg.querySelector('#issue-markers')?.remove();
   const g = document.createElementNS(SVG_NS, 'g');
   g.id = 'issue-markers';
@@ -32,7 +37,7 @@ function drawIssueAndNoteMarkers(svg) {
   renderIssuesAndNotes();
 }
 
-function renderIssuesAndNotes() {
+export function renderIssuesAndNotes() {
   const issues = state.issues || [];
   const errs = issues.filter((i) => i.severity === 'error').length;
   const warns = issues.filter((i) => i.severity === 'warn').length;
@@ -81,25 +86,25 @@ function renderIssuesAndNotes() {
   }
 }
 
-async function refreshNotes() {
+export async function refreshNotes() {
   if (backend.mode === 'wasm') return;
   try {
     const r = await fetch('/api/annotations');
     if (!r.ok) return;
     state.notes = (await r.json()).annotations || [];
     if (state.schematic) state.schematic.annotations = state.notes;
-    const svg = document.querySelector('#svgHost svg');
+    const svg = $('svgHost')?.querySelector('svg');
     if (svg) drawIssueAndNoteMarkers(svg);
   } catch (_) {}
 }
 
-function setNoteMode(on) {
+export function setNoteMode(on) {
   state.noteMode = on;
   $('btnNote').classList.toggle('active', on);
   $('stageViewport').classList.toggle('note-mode', on);
 }
 
-function setupLiveFeatures() {
+export function setupLiveFeatures() {
   $('btnNote').addEventListener('click', () => setNoteMode(!state.noteMode));
   $('issuesBadge').addEventListener('click', () => {
     clearSelection();
@@ -195,7 +200,7 @@ function setupLiveFeatures() {
   });
   $('netsSectionTitle').addEventListener('contextmenu', (ev) => { ev.preventDefault(); openOptimizer(); });
   $('optimizerMenu').addEventListener('click', (ev) => ev.stopPropagation());
-  document.addEventListener('click', () => $('optimizerMenu').classList.add('hidden'));
+  listen(document, 'click', () => $('optimizerMenu').classList.add('hidden'));
   $('btnCwApply').addEventListener('click', async () => {
     await mutate(cwAction());
     await mutate(pwAction());
@@ -263,7 +268,7 @@ function setupLiveFeatures() {
   }, { capture: true });
 
   // Live session: follow circuit + signal values + preview mode changes from MCP or other tabs.
-  setInterval(async () => {
+  every(async () => {
     if (backend.mode === 'wasm') return;
     try {
       const r = await fetch('/api/live');
@@ -295,18 +300,18 @@ function setupLiveFeatures() {
 }
 
 // Value / probe key name of a net: module path + local name ("F", "FULL/HALF/Fb").
-function netPrefix(id) {
+export function netPrefix(id) {
   const i = id.lastIndexOf('/');
   return i < 0 ? '' : id.slice(0, i + 1);
 }
-function netKeyName(net) {
+export function netKeyName(net) {
   return netPrefix(net.id) + net.name;
 }
 
 // Nets that are one node across module boundaries (outer net with pin M.p <-> inner net
 // with boundary port M/p), outermost first. Cached per schematic object.
-let aliasCache = { schem: null, groups: [] };
-function netAliasGroups() {
+export let aliasCache = { schem: null, groups: [] };
+export function netAliasGroups() {
   const schem = state.schematic;
   if (!schem) return [];
   if (aliasCache.schem === schem) return aliasCache.groups;
@@ -340,7 +345,7 @@ function netAliasGroups() {
 
 // Values with every net-alias key filled in from whichever member key is set
 // (an explicitly set key wins; otherwise the outermost member's value).
-function effectiveValues() {
+export function effectiveValues() {
   const vals = { ...(state.values || {}) };
   const groupVal = new Map();
   for (const g of netAliasGroups()) {
@@ -353,7 +358,7 @@ function effectiveValues() {
   return { vals, groupVal };
 }
 
-function applySignalValues() {
+export function applySignalValues() {
   const svg = $('svgHost')?.querySelector('svg');
   if (!svg) return;
   const kf = state.keyframes || { base: {}, keys: {} };
@@ -408,7 +413,7 @@ function applySignalValues() {
 }
 
 // Glow opacity along the voltage ramp, matching the probe keyframes (svg_emit.rs).
-function glowOpacity(v) {
+export function glowOpacity(v) {
   const c = [-0.25, 0, 0.5, 1, 1.25], o = [0.75, 0.55, 0.45, 0.55, 0.75];
   if (v <= c[0]) return o[0];
   for (let i = 0; i < c.length - 1; i++) {
@@ -419,7 +424,7 @@ function glowOpacity(v) {
 
 // The blur filter probes use, in user space (a percentage region of a straight wire's
 // zero-height bbox is empty). Added or fixed up when the SVG lacks a usable one.
-function ensureGlowFilter(svg) {
+export function ensureGlowFilter(svg) {
   const ns = 'http://www.w3.org/2000/svg';
   let f = svg.querySelector('#schem-v-glow');
   if (!f) {
@@ -443,7 +448,7 @@ function ensureGlowFilter(svg) {
   return true;
 }
 
-function hoverTipEl() {
+export function hoverTipEl() {
   let el = document.getElementById('hoverReadout');
   if (!el) {
     el = document.createElement('div');
@@ -453,22 +458,22 @@ function hoverTipEl() {
   }
   return el;
 }
-function hideHoverReadout() {
+export function hideHoverReadout() {
   hoverTipEl().classList.add('hidden');
 }
 
-function fmtReadout(v) {
+export function fmtReadout(v) {
   if (v === undefined) return '–';
   return isFloating(v) ? 'Z' : Number(v).toFixed(2);
 }
 
-function texHtml(tex) {
+export function texHtml(tex) {
   try { if (window.katex) return window.katex.renderToString(tex, { throwOnError: false }); } catch (_) {}
   return tex;
 }
 
 // What is under the cursor: { kind: 'pin', comp, pin } or { kind: 'net', netId } or null.
-function hoverTarget(svg, ev) {
+export function hoverTarget(svg, ev) {
   for (const el of svg.querySelectorAll('.schem-pin-hit')) {
     const r = el.getBoundingClientRect();
     if (ev.clientX >= r.left - 2 && ev.clientX <= r.right + 2 && ev.clientY >= r.top - 2 && ev.clientY <= r.bottom + 2) {
@@ -502,7 +507,7 @@ function hoverTarget(svg, ev) {
   return best ? { kind: 'net', netId: best } : null;
 }
 
-function showHoverReadout(ev) {
+export function showHoverReadout(ev) {
   if (document.querySelector('.gz-drag')) return;
   const tip = hoverTipEl();
   const svg = $('svgHost')?.querySelector('svg');
@@ -542,20 +547,20 @@ function showHoverReadout(ev) {
 // `ann(<id>)` shows / hides it and, for notes, `ann(<id>):active` opens the bubble. Values come
 // from the live signal values (Claude, a step, a click, the × button) or the saved defaults.
 // Annotations live in the circuit; /api/annotations only refreshes them between reloads.
-function allNotes() {
+export function allNotes() {
   return state.schematic?.annotations || state.notes || [];
 }
-function noteSignal(k, dflt) {
+export function noteSignal(k, dflt) {
   const v = state.values?.[k];
   return (typeof v === 'number' && !isNaN(v)) ? v : (dflt ? 1 : 0);
 }
-function noteLevel(n) { return noteSignal(`ann(${n.id}):active`, n.active); }
-function noteVisible(n) { return noteSignal(`ann(${n.id})`, n.visible !== false) >= 0.5; }
-function noteTextHtml(text) {
+export function noteLevel(n) { return noteSignal(`ann(${n.id}):active`, n.active); }
+export function noteVisible(n) { return noteSignal(`ann(${n.id})`, n.visible !== false) >= 0.5; }
+export function noteTextHtml(text) {
   return window.GizmoAnnotations ? window.GizmoAnnotations.richHtml(text) : escapeHtml(text);
 }
 
-function setNoteLevel(n, v) {
+export function setNoteLevel(n, v) {
   const k = `ann(${n.id}):active`;
   state.values = { ...(state.values || {}), [k]: v };
   updateNoteLevels();
@@ -563,7 +568,7 @@ function setNoteLevel(n, v) {
   pushValuesToServer({ values: { [k]: v } }, true);
 }
 
-function renderNoteOverlay() {
+export function renderNoteOverlay() {
   const overlay = $('htmlLabelsOverlay');
   if (!overlay || !state.svgMeta || !window.GizmoAnnotations) return;
   if (state.annLayer) state.annLayer.destroy();
@@ -589,7 +594,7 @@ function renderNoteOverlay() {
   updateNoteLevels();
 }
 
-function updateNoteLevels() {
+export function updateNoteLevels() {
   const layer = state.annLayer;
   if (!layer) return;
   // While editing, hidden annotations stay as faint ghosts so they can still be found.
@@ -602,8 +607,8 @@ function updateNoteLevels() {
   layer.apply(attrs);
 }
 
-let pushTimer = null;
-async function pushValuesToServer(patch, immediate = false) {
+export let pushTimer = null;
+export async function pushValuesToServer(patch, immediate = false) {
   if (backend.mode === 'wasm') return;
   const send = async () => {
     try {
@@ -623,7 +628,7 @@ async function pushValuesToServer(patch, immediate = false) {
   }
 }
 
-function renderSignalPanel() {
+export function renderSignalPanel() {
   const panel = $('signalPanel');
   if (!panel) return;
   const kfKeys = Object.keys(state.keyframes?.keys || {}).filter((k) => !k.endsWith(':phase'));
@@ -755,8 +760,8 @@ function renderSignalPanel() {
   panel.appendChild(grid);
 }
 
-function applyPreviewUi() {
-  document.body.classList.toggle('preview-mode', !!state.previewMode);
+export function applyPreviewUi() {
+  for (const r of viewRoots()) r.classList.toggle('preview-mode', !!state.previewMode);
   updateNoteLevels();
   const btn = $('btnPreviewMode');
   if (btn) {
@@ -782,7 +787,7 @@ function applyPreviewUi() {
   if (svg) updateProbeVisibility(svg);
 }
 
-function setPreviewMode(on, syncServer = true) {
+export function setPreviewMode(on, syncServer = true) {
   state.previewMode = !!on;
   applyPreviewUi();
   renderSignalPanel();
@@ -792,27 +797,31 @@ function setPreviewMode(on, syncServer = true) {
   }
 }
 
-$('btnPreviewMode').addEventListener('click', () => setPreviewMode(!state.previewMode, true));
-
-// Continuous animation loop for signed current `:phase` keys
-let lastPhaseT = performance.now();
-function tickSignalPhase(now) {
+let lastPhaseT = 0;
+let phaseFrame = 0;
+// Runs while the canvas is on the page; `resumePhaseLoop` starts it again when it is mounted.
+export function tickSignalPhase(now) {
+  phaseFrame = 0;
+  if (!$('stageViewport')?.isConnected) return;
   const dt = Math.min(0.05, (now - lastPhaseT) / 1000);
   lastPhaseT = now;
   if (advanceCurrentPhase(state.keyframes, state.values, state.animPhase, dt)) applySignalValues();
-  requestAnimationFrame(tickSignalPhase);
+  phaseFrame = requestAnimationFrame(tickSignalPhase);
 }
-requestAnimationFrame(tickSignalPhase);
-
+export function resumePhaseLoop() {
+  if (phaseFrame) return;
+  lastPhaseT = performance.now();
+  phaseFrame = requestAnimationFrame(tickSignalPhase);
+}
 // In-page note dialog (window.prompt is blocked in embedded browsers).
-let noteResolve = null;
-function closeNoteModal(value) {
+export let noteResolve = null;
+export function closeNoteModal(value) {
   $('noteModal').classList.add('hidden');
   const r = noteResolve;
   noteResolve = null;
   if (r) r(value);
 }
-function askNote(title) {
+export function askNote(title) {
   if (noteResolve) closeNoteModal(null);
   $('noteTitle').textContent = title;
   $('noteText').value = '';
@@ -820,96 +829,105 @@ function askNote(title) {
   setTimeout(() => $('noteText').focus(), 0);
   return new Promise((resolve) => { noteResolve = resolve; });
 }
-$('btnNoteSave').addEventListener('click', () => closeNoteModal($('noteText').value));
-$('btnNoteCancel').addEventListener('click', () => closeNoteModal(null));
-$('noteModal').addEventListener('pointerdown', (ev) => { if (ev.target === $('noteModal')) closeNoteModal(null); });
-$('noteText').addEventListener('keydown', (ev) => {
-  if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) {
-    ev.preventDefault();
-    closeNoteModal($('noteText').value);
-  }
-});
-
-function updateLiveUi() {
+export function updateLiveUi() {
   $('btnNote').classList.toggle('hidden', !state.live);
   $('liveBadge').classList.toggle('hidden', !state.live);
 }
 
-window.addEventListener('DOMContentLoaded', async () => {
-  await initBackend();
-  const openLocalBtn = $('btnOpenLocalSchem');
-  const localSchemInput = $('schemFileInput');
-  if (openLocalBtn && localSchemInput) {
-    openLocalBtn.addEventListener('click', () => {
-      $('fileMenu').classList.add('hidden');
-      localSchemInput.click();
-    });
-    localSchemInput.addEventListener('change', async (ev) => {
-      const f = ev.target.files?.[0];
-      localSchemInput.value = '';
-      if (!f) return;
-      try {
-        const text = await f.text();
-        if (backend.mode === 'wasm' && backend.session) {
-          const data = JSON.parse(backend.session.load_schematic_json(text, state.showGrid));
-          saveWasmDraft(data.schematic);
-          state.cam.initialized = false;
-          clearSelection();
-          applyResponse(data);
-        } else {
-          const schem = JSON.parse(text);
-          const data = await apiPost('/api/mutate', {
-            schematic: schem,
-            action: { op: 'reroute' },
-            show_grid: state.showGrid,
-          });
-          state.cam.initialized = false;
-          clearSelection();
-          applyResponse(data);
+
+// Binds this file's controls; called once per session, after the views exist.
+export function bindLive() {
+  $('btnPreviewMode').addEventListener('click', () => setPreviewMode(!state.previewMode, true));
+
+  // Continuous animation loop for signed current `:phase` keys
+  resumePhaseLoop();
+  onTeardown(() => {
+    cancelAnimationFrame(phaseFrame);
+    phaseFrame = 0;
+  });
+
+  $('btnNoteSave').addEventListener('click', () => closeNoteModal($('noteText').value));
+  $('btnNoteCancel').addEventListener('click', () => closeNoteModal(null));
+  $('noteModal').addEventListener('pointerdown', (ev) => { if (ev.target === $('noteModal')) closeNoteModal(null); });
+  $('noteText').addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) {
+      ev.preventDefault();
+      closeNoteModal($('noteText').value);
+    }
+  });
+
+  {
+    const openLocalBtn = $('btnOpenLocalSchem');
+    const localSchemInput = $('schemFileInput');
+    if (openLocalBtn && localSchemInput) {
+      openLocalBtn.addEventListener('click', () => {
+        $('fileMenu').classList.add('hidden');
+        localSchemInput.click();
+      });
+      localSchemInput.addEventListener('change', async (ev) => {
+        const f = ev.target.files?.[0];
+        localSchemInput.value = '';
+        if (!f) return;
+        try {
+          const text = await f.text();
+          if (backend.mode === 'wasm' && backend.session) {
+            const data = JSON.parse(backend.session.load_schematic_json(text, state.showGrid));
+            saveWasmDraft(data.schematic);
+            state.cam.initialized = false;
+            clearSelection();
+            applyResponse(data);
+          } else {
+            const schem = JSON.parse(text);
+            const data = await apiPost('/api/mutate', {
+              schematic: schem,
+              action: { op: 'reroute' },
+              show_grid: state.showGrid,
+            });
+            state.cam.initialized = false;
+            clearSelection();
+            applyResponse(data);
+          }
+          showToast(`Opened ${f.name}`);
+        } catch (err) {
+          showToast(`Open failed: ${err.message}`);
         }
-        showToast(`Opened ${f.name}`);
-      } catch (err) {
-        showToast(`Open failed: ${err.message}`);
-      }
-    });
+      });
+    }
+
+    // Open in Studio: a new Gizmo Studio window gets the schematic as an instance of
+    // `keyframe-inspector` whose drawing Studio generates from it (schem's adaptor
+    // `schem/keyed-svg@1`), so it stays editable there with this editor. Studio says `ready` to the
+    // window that opened it and is answered with `open` (gizmos' web/studio/app.js).
+    const studioBtn = $('btnOpenStudio');
+    if (studioBtn && !host.inStudio) {
+      studioBtn.addEventListener('click', () => {
+        if (!state.schematic) return;
+        const slug = state.schematic.slug || 'schematic';
+        const doc = {
+          gizmo: 'keyframe-inspector',
+          ...(state.schematic.name ? { caption: state.schematic.name } : {}),
+          schematics: { schema: state.schematic },
+          views: { schema: { adapted: { by: 'schem/keyed-svg@1', from: '/schematics/schema' } } },
+        };
+        const studioUrl =
+          new URLSearchParams(window.location.search).get('studio') ||
+          'https://jleugeri.github.io/gizmo-studio/studio.html';
+        const win = window.open(studioUrl, '_blank');
+        if (!win) {
+          showToast('Popup blocked — allow popups to open Gizmo Studio');
+          return;
+        }
+        const onReady = (ev) => {
+          if (ev.source !== win || ev.data?.gizmoStudio !== 1 || ev.data.type !== 'ready') return;
+          window.removeEventListener('message', onReady);
+          win.postMessage({ gizmoStudio: 1, type: 'open', slug, doc }, ev.origin);
+          showToast(`Sent '${slug}' to Gizmo Studio`);
+        };
+        window.addEventListener('message', onReady);
+        // Studio may take a while to load its packages; stop waiting after a minute.
+        setTimeout(() => window.removeEventListener('message', onReady), 60000);
+      });
+    }
   }
 
-  // Open in Studio: a new Gizmo Studio window gets the schematic as an instance of
-  // `keyframe-inspector` whose drawing Studio generates from it (schem's adaptor
-  // `schem/keyed-svg@1`), so it stays editable there with this editor. Studio says `ready` to the
-  // window that opened it and is answered with `open` (gizmos' web/studio/app.js).
-  const studioBtn = $('btnOpenStudio');
-  if (studioBtn) {
-    studioBtn.addEventListener('click', () => {
-      if (!state.schematic) return;
-      const slug = state.schematic.slug || 'schematic';
-      const doc = {
-        gizmo: 'keyframe-inspector',
-        ...(state.schematic.name ? { caption: state.schematic.name } : {}),
-        schematics: { schema: state.schematic },
-        views: { schema: { adapted: { by: 'schem/keyed-svg@1', from: '/schematics/schema' } } },
-      };
-      const studioUrl =
-        new URLSearchParams(window.location.search).get('studio') ||
-        'https://jleugeri.github.io/gizmos/studio.html';
-      const win = window.open(studioUrl, '_blank');
-      if (!win) {
-        showToast('Popup blocked — allow popups to open Gizmo Studio');
-        return;
-      }
-      const onReady = (ev) => {
-        if (ev.source !== win || ev.data?.gizmoStudio !== 1 || ev.data.type !== 'ready') return;
-        window.removeEventListener('message', onReady);
-        win.postMessage({ gizmoStudio: 1, type: 'open', slug, doc }, ev.origin);
-        showToast(`Sent '${slug}' to Gizmo Studio`);
-      };
-      window.addEventListener('message', onReady);
-      // Studio may take a while to load its packages; stop waiting after a minute.
-      setTimeout(() => window.removeEventListener('message', onReady), 60000);
-    });
-  }
-
-  setupInfiniteViewport();
-  setupLiveFeatures();
-  loadWorkspace(null);
-});
+}

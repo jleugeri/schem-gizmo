@@ -1,4 +1,9 @@
-function svgPointFromEvent(svg, ev) {
+import { $ } from './host.js';
+import { SVG_NS, renderAllKatex, showToast, state } from './app.js';
+import { clearSelection, mutate, selectComponent, selectMultiple, selectNet, selectPin } from './sidebar.js';
+import { drawIssueAndNoteMarkers } from './live.js';
+
+export function svgPointFromEvent(svg, ev) {
   const pt = svg.createSVGPoint();
   pt.x = ev.clientX;
   pt.y = ev.clientY;
@@ -6,7 +11,7 @@ function svgPointFromEvent(svg, ev) {
   return ctm ? pt.matrixTransform(ctm.inverse()) : { x: 0, y: 0 };
 }
 
-function screenToSvg(clientX, clientY) {
+export function screenToSvg(clientX, clientY) {
   const vp = $('stageViewport');
   const rect = vp.getBoundingClientRect();
   const vpX = clientX - rect.left;
@@ -19,7 +24,7 @@ function screenToSvg(clientX, clientY) {
   };
 }
 
-function fitCameraToSchematic() {
+export function fitCameraToSchematic() {
   const vp = $('stageViewport');
   if (!vp) return;
   const { vbW, vbH, ox, oy } = state.svgMeta;
@@ -35,7 +40,7 @@ function fitCameraToSchematic() {
   applyCamera();
 }
 
-function applyCamera() {
+export function applyCamera() {
   const { panX, panY, zoom } = state.cam;
   const { ox, oy, cellPx, vbW, vbH } = state.svgMeta;
   const wrap = $('svgHost').querySelector('.svg-stage-wrap');
@@ -70,7 +75,7 @@ function applyCamera() {
   $('zoomLabel').textContent = `${Math.round(zoom * 100)}%`;
 }
 
-function zoomAtViewportPoint(vpX, vpY, factor) {
+export function zoomAtViewportPoint(vpX, vpY, factor) {
   const oldZ = state.cam.zoom;
   const newZ = Math.max(0.25, Math.min(3.5, oldZ * factor));
   if (Math.abs(newZ - oldZ) < 1e-4) return;
@@ -81,7 +86,7 @@ function zoomAtViewportPoint(vpX, vpY, factor) {
   applyCamera();
 }
 
-function mountSvg() {
+export function mountSvg() {
   const host = $('svgHost');
   host.innerHTML = `<div class="svg-stage-wrap">${state.svgHtml}<div class="html-labels-overlay" id="htmlLabelsOverlay"></div></div>`;
   const svg = host.querySelector('svg');
@@ -107,7 +112,7 @@ function mountSvg() {
   wireSvgInteractions(svg);
 }
 
-function buildHtmlLabelsOverlay(svg, overlay) {
+export function buildHtmlLabelsOverlay(svg, overlay) {
   overlay.innerHTML = '';
   state.probeValMirrors.clear();
   const vbW = state.svgMeta.vbW || 1;
@@ -293,15 +298,15 @@ function buildHtmlLabelsOverlay(svg, overlay) {
   svg.classList.add('has-html-labels');
 }
 
-function isPortComp(id) {
+export function isPortComp(id) {
   return state.schematic?.components?.some((c) => c.id === id && c.kind === 'port') || false;
 }
 
-function isSupplyComp(id) {
+export function isSupplyComp(id) {
   return state.schematic?.components?.some((c) => c.id === id && (c.kind === 'vdd' || c.kind === 'gnd')) || false;
 }
 
-function highlightSelections(svg) {
+export function highlightSelections(svg) {
   svg.querySelectorAll('.selected-comp').forEach((n) => n.classList.remove('selected-comp'));
   svg.querySelectorAll('.selected-net').forEach((n) => n.classList.remove('selected-net'));
   svg.querySelectorAll('.selected-pin').forEach((n) => n.classList.remove('selected-pin'));
@@ -351,7 +356,7 @@ function highlightSelections(svg) {
   }
 }
 
-function setHoverFocus(svg, item) {
+export function setHoverFocus(svg, item) {
   if (!svg) return;
   svg.querySelectorAll('.hover-focus').forEach((n) => n.classList.remove('hover-focus'));
   if (!item) return;
@@ -373,7 +378,7 @@ function setHoverFocus(svg, item) {
   }
 }
 
-function probeMatchesSelection(el, pinNetId) {
+export function probeMatchesSelection(el, pinNetId) {
   if (state.showAllProbes || state.previewMode) return true;
   const pid = el.getAttribute('data-probe') || '';
   const pComp = el.getAttribute('data-probe-comp') || '';
@@ -405,7 +410,7 @@ function probeMatchesSelection(el, pinNetId) {
   return false;
 }
 
-function updateProbeVisibility(svg) {
+export function updateProbeVisibility(svg) {
   if (!svg) return;
   svg.classList.toggle('probes-selected-only', !(state.showAllProbes || state.previewMode));
   let pinNetId = null;
@@ -426,7 +431,7 @@ function updateProbeVisibility(svg) {
   }
 }
 
-function compFootprint(compOrKind) {
+export function compFootprint(compOrKind) {
   if (typeof compOrKind === 'string') {
     if (compOrKind === 'vdd' || compOrKind === 'gnd' || compOrKind === 'port') return [0, 0];
     if (compOrKind === 'module') return [4, 2];
@@ -448,7 +453,7 @@ function compFootprint(compOrKind) {
   return (c.rot % 2 === 1) ? [bh, bw] : [bw, bh];
 }
 
-function isFootprintFreeLocal(gx, gy, w, h, ignoreId) {
+export function isFootprintFreeLocal(gx, gy, w, h, ignoreId) {
   for (const c of (state.schematic?.components || [])) {
     if (c.id === ignoreId) continue;
     const [cw, ch] = compFootprint(c);
@@ -465,7 +470,7 @@ function isFootprintFreeLocal(gx, gy, w, h, ignoreId) {
   return true;
 }
 
-function findNearestLegalGrid(comp, targetGx, targetGy) {
+export function findNearestLegalGrid(comp, targetGx, targetGy) {
   const [w, h] = compFootprint(comp);
   if (isFootprintFreeLocal(targetGx, targetGy, w, h, comp.id)) return [targetGx, targetGy];
   for (let r = 1; r <= 8; r++) {
@@ -487,7 +492,7 @@ function findNearestLegalGrid(comp, targetGx, targetGy) {
   return [comp.gx ?? 0, comp.gy ?? 0];
 }
 
-function collectObjectsAtPoint(svg, clientX, clientY) {
+export function collectObjectsAtPoint(svg, clientX, clientY) {
   const els = document.elementsFromPoint(clientX, clientY);
   const pinKeys = new Set();
   const pins = [];
@@ -578,7 +583,7 @@ function collectObjectsAtPoint(svg, clientX, clientY) {
   return [...dedupPins, ...filteredComps, ...filteredNets];
 }
 
-function startWireFromPin(svg, comp, pin, autoEntered = false) {
+export function startWireFromPin(svg, comp, pin, autoEntered = false) {
   const pinEl = svg?.querySelector(`.schem-pin-hit[data-comp="${CSS.escape(comp)}"][data-pin="${CSS.escape(pin)}"]`);
   if (!pinEl) return;
   const x = parseFloat(pinEl.getAttribute('cx') || '0');
@@ -594,7 +599,7 @@ function startWireFromPin(svg, comp, pin, autoEntered = false) {
   updateModeUi();
 }
 
-function handleCanvasClick(svg, ev) {
+export function handleCanvasClick(svg, ev) {
   const hits = collectObjectsAtPoint(svg, ev.clientX, ev.clientY);
   if (hits.length === 0) {
     clearSelection();
@@ -620,7 +625,7 @@ function handleCanvasClick(svg, ev) {
   }
 }
 
-function wireSvgInteractions(svg) {
+export function wireSvgInteractions(svg) {
   const ox = parseFloat(svg.getAttribute('data-origin-x') || '0');
   const oy = parseFloat(svg.getAttribute('data-origin-y') || '0');
   const cellPx = parseFloat(svg.getAttribute('data-cell-px') || '30');
@@ -871,7 +876,7 @@ function wireSvgInteractions(svg) {
   });
 }
 
-function appendHoppedAxisSegment(d, p0, p1, fixedCoord, isHoriz, startNetId, hopR) {
+export function appendHoppedAxisSegment(d, p0, p1, fixedCoord, isHoriz, startNetId, hopR) {
   if (Math.abs(p1 - p0) <= 0.5) return d;
   const pt = (v) => (isHoriz ? `${v.toFixed(2)},${fixedCoord.toFixed(2)}` : `${fixedCoord.toFixed(2)},${v.toFixed(2)}`);
   const hops = [];
@@ -906,7 +911,7 @@ function appendHoppedAxisSegment(d, p0, p1, fixedCoord, isHoriz, startNetId, hop
   return d;
 }
 
-function buildPreviewWirePathD(svg, sx, sy, rawX, rawY, startComp, startPin) {
+export function buildPreviewWirePathD(svg, sx, sy, rawX, rawY, startComp, startPin) {
   const { ox, oy, cellPx } = state.svgMeta;
   let tx = ox + Math.round((rawX - ox) / cellPx) * cellPx;
   let ty = oy + Math.round((rawY - oy) / cellPx) * cellPx;
@@ -941,14 +946,14 @@ function buildPreviewWirePathD(svg, sx, sy, rawX, rawY, startComp, startPin) {
   return d;
 }
 
-function clearViewportPreviews() {
+export function clearViewportPreviews() {
   const svg = $('svgHost')?.querySelector('svg');
   if (!svg) return;
   svg.querySelector('#placeGhost')?.remove();
   svg.querySelector('#wirePreviewPath')?.remove();
 }
 
-function setupInfiniteViewport() {
+export function setupInfiniteViewport() {
   const vp = $('stageViewport');
   if (!vp) return;
   let suppressNextClick = false;
@@ -1113,7 +1118,7 @@ function setupInfiniteViewport() {
   });
 }
 
-async function handleWirePinClick(svg, pinEl) {
+export async function handleWirePinClick(svg, pinEl) {
   const comp = pinEl.getAttribute('data-comp');
   const pin = pinEl.getAttribute('data-pin');
   const x = parseFloat(pinEl.getAttribute('cx') || '0');
@@ -1149,7 +1154,7 @@ async function handleWirePinClick(svg, pinEl) {
   showToast(`Wired ${from.comp}.${from.pin} ↔ ${to.comp}.${to.pin}`);
 }
 
-function setWireMode(on, autoEntered = false) {
+export function setWireMode(on, autoEntered = false) {
   state.wireMode = !!on;
   state.wireAutoEntered = !!on && !!autoEntered;
   state.wireStart = null;
@@ -1158,7 +1163,7 @@ function setWireMode(on, autoEntered = false) {
   updateModeUi();
 }
 
-function setPlacingSpec(spec) {
+export function setPlacingSpec(spec) {
   state.placingSpec = spec || null;
   if (state.placingSpec) {
     state.wireMode = false;
@@ -1170,7 +1175,7 @@ function setPlacingSpec(spec) {
   updateModeUi();
 }
 
-function updateModeUi() {
+export function updateModeUi() {
   const vp = $('stageViewport');
   if (vp) {
     vp.classList.toggle('placing-mode', !!state.placingSpec);

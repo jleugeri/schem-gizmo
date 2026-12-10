@@ -1,4 +1,9 @@
-const state = {
+import { $, host } from './host.js';
+import { mountSvg, updateModeUi } from './canvas.js';
+import { mutate, renderSidebar } from './sidebar.js';
+import { applyPreviewUi, applySignalValues, pushValuesToServer, renderSignalPanel, updateLiveUi } from './live.js';
+
+const initialState = () => ({
   files: [],
   activeFile: null,
   schematic: null,
@@ -37,12 +42,19 @@ const state = {
   caption: null,
   showAllNetsSignals: false,
   probeValMirrors: new Map(),
-};
+});
 
-const SVG_NS = 'http://www.w3.org/2000/svg';
-const $ = (id) => document.getElementById(id);
-let toastTimer = null;
-function showToast(msg) {
+export const state = initialState();
+
+// A fresh editor: the same object, so every module's `state` sees it.
+export function resetState() {
+  for (const k of Object.keys(state)) delete state[k];
+  Object.assign(state, initialState());
+}
+
+export const SVG_NS = 'http://www.w3.org/2000/svg';
+export let toastTimer = null;
+export function showToast(msg) {
   const el = $('toast');
   el.textContent = msg;
   el.classList.add('show');
@@ -50,22 +62,14 @@ function showToast(msg) {
   toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
 }
 
-const backend = {
+export const backend = {
   mode: 'server', // 'server' | 'wasm'
   session: null,
 };
 
-const DRAFT_STORAGE_KEY = 'schem-wasm-draft-v1';
+export const DRAFT_STORAGE_KEY = 'schem-wasm-draft-v1';
 
-// Embedded (`?embed=1`): Gizmo Studio's editor for `schem/schematic@1` blocks, in a frame, over
-// Studio's editor protocol v1 (gizmos' docs/packages.md): `ready` goes to the parent, the
-// schematic comes in `load` and every edit goes back as `change`. A Studio built with
-// schem-gizmo (feature `editor`) serves these files itself.
-const EMBED = new URLSearchParams(window.location.search).get('embed') === '1';
-const PROTOCOL = 1;
-let studioOrigin = null;
-
-function downloadTextFile(filename, text, mime = 'text/plain;charset=utf-8') {
+export function downloadTextFile(filename, text, mime = 'text/plain;charset=utf-8') {
   const url = URL.createObjectURL(new Blob([text], { type: mime }));
   const a = document.createElement('a');
   a.href = url;
@@ -74,21 +78,17 @@ function downloadTextFile(filename, text, mime = 'text/plain;charset=utf-8') {
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 
-function saveWasmDraft(schem) {
+export function saveWasmDraft(schem) {
   if (backend.mode !== 'wasm' || !schem) return;
-  if (EMBED) {
-    if (studioOrigin) window.parent.postMessage({ gizmoEditor: PROTOCOL, type: 'change', value: schem }, studioOrigin);
-    return;
-  }
+  if (host.onChange) return host.onChange(schem);
   try {
     localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(schem));
   } catch (_) {}
 }
 
-async function initBackend() {
+export async function initBackend() {
   const params = new URLSearchParams(window.location.search);
   const forceWasm =
-    EMBED ||
     params.get('mode') === 'wasm' ||
     window.location.hostname.endsWith('github.io');
 
@@ -105,29 +105,11 @@ async function initBackend() {
     } catch (_) {}
   }
 
-  // In a Studio built with schem-gizmo's `editor` feature, the session is part of Studio's own
-  // module (`?module=<url>`); standalone, it is schem-wasm's.
-  const moduleUrl = params.get('module') || new URL('./pkg/schem_wasm.js', window.location.href).href;
+  const moduleUrl = new URL('./pkg/schem_wasm.js', window.location.href).href;
   const mod = await import(moduleUrl);
   await mod.default();
   backend.session = new mod.SchemSession();
   backend.mode = 'wasm';
-
-  if (EMBED) {
-    document.body.classList.add('embedded');
-    const value = await new Promise((resolve) => {
-      window.addEventListener('message', function onLoad(ev) {
-        const m = ev.data;
-        if (ev.source !== window.parent || m?.gizmoEditor !== PROTOCOL || m.type !== 'load') return;
-        window.removeEventListener('message', onLoad);
-        studioOrigin = ev.origin;
-        resolve(m.value);
-      });
-      window.parent.postMessage({ gizmoEditor: PROTOCOL, type: 'ready', types: ['schem/schematic@1'] }, '*');
-    });
-    if (value) backend.session.load_schematic_json(JSON.stringify(value), state.showGrid);
-    return;
-  }
 
   try {
     const saved = localStorage.getItem(DRAFT_STORAGE_KEY);
@@ -137,7 +119,7 @@ async function initBackend() {
   } catch (_) {}
 }
 
-async function apiPost(path, payload) {
+export async function apiPost(path, payload) {
   if (backend.mode === 'wasm' && backend.session) {
     const s = backend.session;
     const grid = payload?.show_grid !== undefined ? !!payload.show_grid : state.showGrid;
@@ -209,7 +191,7 @@ async function apiPost(path, payload) {
   return res.json();
 }
 
-function renderAllKatex(rootEl) {
+export function renderAllKatex(rootEl) {
   rootEl.querySelectorAll('[data-katex]').forEach((el) => {
     const tex = el.getAttribute('data-katex') || '';
     if (!tex) return;
@@ -228,7 +210,7 @@ function renderAllKatex(rootEl) {
   });
 }
 
-async function loadWorkspace(file = null) {
+export async function loadWorkspace(file = null) {
   let data;
   if (backend.mode === 'wasm' && backend.session) {
     data = JSON.parse(backend.session.current_payload(state.showGrid));
@@ -258,7 +240,7 @@ async function loadWorkspace(file = null) {
   updateModeUi();
 }
 
-function renderFileMenuList() {
+export function renderFileMenuList() {
   const list = $('fileOpenList');
   if (!list) return;
   list.innerHTML = '';
@@ -284,7 +266,7 @@ function renderFileMenuList() {
   });
 }
 
-function applyResponse(data) {
+export function applyResponse(data) {
   state.schematic = data.schematic;
   state.routed = data.routed;
   state.componentStates = data.component_states || {};
@@ -320,7 +302,7 @@ function applyResponse(data) {
   updateLiveUi();
 }
 
-function updateToolbarToggles() {
+export function updateToolbarToggles() {
   const opts = state.schematic?.options || {};
   const isHop = opts.crossing_style === 'hop';
   $('btnToggleHops').textContent = isHop ? 'Crossings: Hop' : 'Crossings: Straight';

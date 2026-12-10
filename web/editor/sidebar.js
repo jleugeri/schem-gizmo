@@ -1,4 +1,9 @@
-function clearSelection() {
+import { $, listen } from './host.js';
+import { apiPost, applyResponse, showToast, state, updateToolbarToggles } from './app.js';
+import { applyCamera, compFootprint, fitCameraToSchematic, highlightSelections, setHoverFocus, setPlacingSpec, setWireMode, updateProbeVisibility, zoomAtViewportPoint } from './canvas.js';
+import { closeNoteModal, setNoteMode, setPreviewMode } from './live.js';
+
+export function clearSelection() {
   state.selectedComp = null;
   state.selectedNet = null;
   state.selectedPin = null;
@@ -11,10 +16,8 @@ function clearSelection() {
   renderSidebar();
 }
 
-const tabCycle = { x: null, y: null };
-window.addEventListener('mousemove', (ev) => { tabCycle.x = ev.clientX; tabCycle.y = ev.clientY; }, { passive: true });
-
-function selectComponent(id) {
+export const tabCycle = { x: null, y: null };
+export function selectComponent(id) {
   state.selectedComp = id;
   state.selectedNet = null;
   state.selectedPin = null;
@@ -27,7 +30,7 @@ function selectComponent(id) {
   renderSidebar();
 }
 
-function selectNet(id) {
+export function selectNet(id) {
   state.selectedNet = id;
   state.selectedComp = null;
   state.selectedPin = null;
@@ -40,7 +43,7 @@ function selectNet(id) {
   renderSidebar();
 }
 
-function selectPin(comp, pin) {
+export function selectPin(comp, pin) {
   state.selectedPin = { comp, pin };
   state.selectedComp = null;
   state.selectedNet = null;
@@ -53,7 +56,7 @@ function selectPin(comp, pin) {
   renderSidebar();
 }
 
-function selectMultiple(items) {
+export function selectMultiple(items) {
   state.selectedComp = null;
   state.selectedNet = null;
   state.selectedPin = null;
@@ -66,7 +69,7 @@ function selectMultiple(items) {
   renderSidebar();
 }
 
-function renderSidebar() {
+export function renderSidebar() {
   if (!state.schematic) return;
   const comp = state.schematic.components.find((c) => c.id === state.selectedComp);
   const net = state.schematic.nets.find((n) => n.id === state.selectedNet);
@@ -406,7 +409,7 @@ function renderSidebar() {
   });
 }
 
-async function mutate(action) {
+export async function mutate(action) {
   try {
     const beforeNets = (state.schematic?.nets || []).reduce((acc, n) => acc + (n.pins?.length || 0), 0);
     const data = await apiPost('/api/mutate', {
@@ -424,41 +427,7 @@ async function mutate(action) {
   }
 }
 
-// Toolbar & Inspector handlers
-$('btnFileMenu').addEventListener('click', (ev) => {
-  ev.stopPropagation();
-  $('addPalette').classList.add('hidden');
-  $('fileMenu').classList.toggle('hidden');
-});
-
-$('btnImportSch').addEventListener('click', () => {
-  $('fileMenu').classList.add('hidden');
-  $('schFileInput').click();
-});
-$('schFileInput').addEventListener('change', async (e) => {
-  const f = e.target.files?.[0];
-  if (!f) return;
-  try {
-    const isSch = /\.sch$/i.test(f.name);
-    const stem = f.name.replace(/\.(sch|sp|cir|spice|net)$/i, '');
-    const endpoint = isSch ? '/api/import-xschem' : '/api/import-spice';
-    const data = await apiPost(endpoint, {
-      content: await f.text(),
-      slug: stem,
-      name: stem,
-      show_grid: state.showGrid,
-    });
-    state.activeFile = `circuits/${stem}.schematic.json`;
-    state.cam.initialized = false;
-    applyResponse(data);
-    showToast(`Imported ${f.name}`);
-  } catch (err) {
-    showToast(`Import failed: ${err.message}`);
-  }
-  e.target.value = '';
-});
-
-async function doUndo() {
+export async function doUndo() {
   if (!state.history?.can_undo) return;
   try {
     const data = await apiPost('/api/undo', { show_grid: state.showGrid });
@@ -468,7 +437,7 @@ async function doUndo() {
     showToast(err.message);
   }
 }
-async function doRedo() {
+export async function doRedo() {
   if (!state.history?.can_redo) return;
   try {
     const data = await apiPost('/api/redo', { show_grid: state.showGrid });
@@ -478,183 +447,9 @@ async function doRedo() {
     showToast(err.message);
   }
 }
-$('btnUndo').addEventListener('click', doUndo);
-$('btnRedo').addEventListener('click', doRedo);
-
-$('btnAutoPlace').addEventListener('click', async () => {
-  try {
-    const data = await apiPost('/api/autoplace', {
-      schematic: state.schematic,
-      show_grid: state.showGrid,
-    });
-    applyResponse(data);
-    showToast('Auto-placed & rerouted');
-  } catch (err) {
-    showToast(`Auto-place failed: ${err.message}`);
-  }
-});
-
-$('btnToggleHops').addEventListener('click', () => {
-  const next = state.schematic.options.crossing_style === 'hop' ? 'straight' : 'hop';
-  mutate({ op: 'set_crossing_style', style: next });
-});
-
-$('btnToggleRails').addEventListener('click', () => {
-  const next = !state.schematic.options.align_local_supplies;
-  mutate({ op: 'set_align_supplies', align: next });
-});
-
-$('btnTogglePortSymbols').addEventListener('click', () => {
-  const next = state.schematic.options.port_dir_symbols === false;
-  mutate({ op: 'set_port_symbols', enabled: next });
-});
-
-$('btnProbeVis').addEventListener('click', () => {
-  state.showAllProbes = !state.showAllProbes;
-  updateToolbarToggles();
-  updateProbeVisibility($('svgHost').querySelector('svg'));
-});
-
-$('btnToggleGrid').addEventListener('click', () => {
-  state.showGrid = !state.showGrid;
-  mutate({ op: 'reroute' });
-});
-
-$('btnPinJumpComp').addEventListener('click', () => {
-  if (state.selectedPin) selectComponent(state.selectedPin.comp);
-});
-$('btnProbePinCurrent').addEventListener('click', () => {
-  if (state.selectedPin) {
-    mutate({ op: 'add_probe', kind: { type: 'current', comp_id: state.selectedPin.comp, pin: state.selectedPin.pin } });
-    showToast(`Added current probe on ${state.selectedPin.comp}.${state.selectedPin.pin}`);
-  }
-});
-$('btnProbePinNetVoltage').addEventListener('click', () => {
-  if (!state.selectedPin) return;
-  const connNet = state.schematic.nets.find((n) =>
-    n.pins.some((pr) => pr.comp === state.selectedPin.comp && pr.pin === state.selectedPin.pin)
-  );
-  if (connNet) {
-    mutate({ op: 'add_probe', kind: { type: 'voltage', net_id: connNet.id } });
-    showToast(`Added voltage probe on net ${connNet.name}`);
-  }
-});
-
-$('btnSave').addEventListener('click', async () => {
-  $('fileMenu').classList.add('hidden');
-  try {
-    const res = await apiPost('/api/save', {
-      path: state.activeFile,
-      schematic: state.schematic,
-      export_assets: true,
-    });
-    showToast(`Saved: ${(res.saved || []).join(', ')}`);
-  } catch (err) {
-    showToast(`Save failed: ${err.message}`);
-  }
-});
-
-$('btnRotate').addEventListener('click', () => state.selectedComp && mutate({ op: 'rotate_comp', id: state.selectedComp }));
-$('btnFlip').addEventListener('click', () => state.selectedComp && mutate({ op: 'flip_comp', id: state.selectedComp }));
-$('btnDupComp').addEventListener('click', async () => {
-  const c = state.schematic?.components?.find((x) => x.id === state.selectedComp);
-  if (!c) return;
-  const [fw] = compFootprint(c);
-  await mutate({
-    op: 'add_comp',
-    kind: c.kind,
-    gx: c.gx + fw + 1,
-    gy: c.gy,
-    rot: c.rot,
-    flip: c.flip,
-    port_side: c.port_side,
-    block_pins: c.block_pins || [],
-  });
-  showToast(`Duplicated ${c.id}`);
-});
-$('btnDelComp').addEventListener('click', async () => {
-  if (!state.selectedComp) return;
-  const id = state.selectedComp;
-  state.selectedComp = null;
-  await mutate({ op: 'remove_comp', id });
-  showToast(`Deleted ${id}`);
-});
-$('btnRenameComp').addEventListener('click', () => {
-  if (!state.selectedComp) return;
-  const next = $('compIdInput').value.trim();
-  if (!next || next === state.selectedComp) return;
-  const oldId = state.selectedComp;
-  state.selectedComp = next;
-  mutate({ op: 'rename_comp', id: oldId, new_id: next });
-});
-$('btnAddParam').addEventListener('click', () => {
-  if (!state.selectedComp) return;
-  const k = $('paramKeyInput').value.trim();
-  const v = $('paramValInput').value.trim();
-  if (!k) return;
-  $('paramKeyInput').value = '';
-  $('paramValInput').value = '';
-  mutate({ op: 'set_comp_param', id: state.selectedComp, key: k, value: v || null });
-});
-const selectedModule = () =>
+export const selectedModule = () =>
   state.schematic?.components?.find((x) => x.id === state.selectedComp && x.kind === 'module');
-$('btnModuleExpand').addEventListener('click', () => {
-  const c = selectedModule();
-  if (c) mutate({ op: c.nest?.expanded ? 'collapse_module' : 'expand_module', id: c.id });
-});
-$('btnModuleFit').addEventListener('click', () => {
-  const c = selectedModule();
-  if (c) mutate({ op: 'fit_module', id: c.id });
-});
-$('btnModuleAutoplace').addEventListener('click', () => {
-  const c = selectedModule();
-  if (c) mutate({ op: 'autoplace_module', id: c.id });
-});
-$('btnAddBlockPin').addEventListener('click', () => {
-  const c = state.schematic?.components?.find((x) => x.id === state.selectedComp && x.kind === 'module');
-  if (!c) return;
-  const name = $('bpNameInput').value.trim();
-  const side = $('bpSideSelect').value;
-  if (!name) return;
-  $('bpNameInput').value = '';
-  const pins = [...(c.block_pins || []), { name, side }];
-  mutate({ op: 'set_module_pins', id: c.id, pins });
-});
-$('btnResetLabelPos').addEventListener('click', () => {
-  if (state.selectedComp) {
-    mutate({ op: 'set_label_offset', id: state.selectedComp, offset: null });
-    showToast('Reset label to default position');
-  }
-});
-$('btnApplyLabel').addEventListener('click', () => {
-  if (state.selectedComp) {
-    mutate({ op: 'set_label', id: state.selectedComp, label_tex: $('compLabelTex').value });
-  }
-});
-$('portDirSelect').addEventListener('change', () => {
-  if (state.selectedComp) {
-    mutate({ op: 'set_port_dir', id: state.selectedComp, dir: $('portDirSelect').value });
-  }
-});
-$('portSideSelect').addEventListener('change', () => {
-  if (state.selectedComp) {
-    mutate({ op: 'set_port_side', id: state.selectedComp, side: $('portSideSelect').value });
-  }
-});
-
-$('btnRenameNet').addEventListener('click', () => {
-  if (!state.selectedNet) return;
-  const name = $('netNameInput').value.trim();
-  if (name) mutate({ op: 'rename_net', net_id: state.selectedNet, name });
-});
-$('btnDisconnectPin').addEventListener('click', () => {
-  if (state.selectedPin) {
-    mutate({ op: 'disconnect_pin', pin: state.selectedPin });
-    showToast(`Disconnected ${state.selectedPin.comp}.${state.selectedPin.pin}`);
-  }
-});
-
-const PALETTE_GROUPS = [
+export const PALETTE_GROUPS = [
   ['Transistors', [
     { label: 'NMOS', kind: 'nmos' },
     { label: 'PMOS', kind: 'pmos' },
@@ -698,205 +493,422 @@ const PALETTE_GROUPS = [
     { label: 'Module', kind: 'module' },
   ]],
 ];
-(function buildPalette() {
-  const pop = $('addPalette');
-  PALETTE_GROUPS.forEach(([title, items]) => {
-    const hdr = document.createElement('div');
-    hdr.className = 'palette-group-title';
-    hdr.textContent = title;
-    pop.appendChild(hdr);
-    const grid = document.createElement('div');
-    grid.className = 'palette-grid';
-    items.forEach((item) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'palette-btn';
-      b.textContent = item.label;
-      b.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        setPlacingSpec(item);
-      });
-      grid.appendChild(b);
-    });
-    pop.appendChild(grid);
+
+// Binds this file's controls; called once per session, after the views exist.
+export function bindSidebar() {
+  listen(window, 'mousemove', (ev) => { tabCycle.x = ev.clientX; tabCycle.y = ev.clientY; }, { passive: true });
+
+  // Toolbar & Inspector handlers
+  $('btnFileMenu').addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    $('addPalette').classList.add('hidden');
+    $('fileMenu').classList.toggle('hidden');
   });
-})();
 
-$('btnAddMenu').addEventListener('click', (ev) => {
-  ev.stopPropagation();
-  $('fileMenu').classList.add('hidden');
-  $('addPalette').classList.toggle('hidden');
-});
-window.addEventListener('click', (ev) => {
-  if (!ev.target.closest('.add-wrap')) $('addPalette').classList.add('hidden');
-  if (!ev.target.closest('.menu-wrap')) $('fileMenu').classList.add('hidden');
-});
-$('btnWireMode').addEventListener('click', () => setWireMode(!state.wireMode, false));
-$('btnNewSchem').addEventListener('click', async () => {
-  $('fileMenu').classList.add('hidden');
-  try {
-    const data = await apiPost('/api/new-schematic', {
-      slug: 'untitled',
-      name: 'Untitled Schematic',
-      show_grid: state.showGrid,
+  $('btnImportSch').addEventListener('click', () => {
+    $('fileMenu').classList.add('hidden');
+    $('schFileInput').click();
+  });
+  $('schFileInput').addEventListener('change', async (e) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    try {
+      const isSch = /\.sch$/i.test(f.name);
+      const stem = f.name.replace(/\.(sch|sp|cir|spice|net)$/i, '');
+      const endpoint = isSch ? '/api/import-xschem' : '/api/import-spice';
+      const data = await apiPost(endpoint, {
+        content: await f.text(),
+        slug: stem,
+        name: stem,
+        show_grid: state.showGrid,
+      });
+      state.activeFile = `circuits/${stem}.schematic.json`;
+      state.cam.initialized = false;
+      applyResponse(data);
+      showToast(`Imported ${f.name}`);
+    } catch (err) {
+      showToast(`Import failed: ${err.message}`);
+    }
+    e.target.value = '';
+  });
+
+  $('btnUndo').addEventListener('click', doUndo);
+  $('btnRedo').addEventListener('click', doRedo);
+
+  $('btnAutoPlace').addEventListener('click', async () => {
+    try {
+      const data = await apiPost('/api/autoplace', {
+        schematic: state.schematic,
+        show_grid: state.showGrid,
+      });
+      applyResponse(data);
+      showToast('Auto-placed & rerouted');
+    } catch (err) {
+      showToast(`Auto-place failed: ${err.message}`);
+    }
+  });
+
+  $('btnToggleHops').addEventListener('click', () => {
+    const next = state.schematic.options.crossing_style === 'hop' ? 'straight' : 'hop';
+    mutate({ op: 'set_crossing_style', style: next });
+  });
+
+  $('btnToggleRails').addEventListener('click', () => {
+    const next = !state.schematic.options.align_local_supplies;
+    mutate({ op: 'set_align_supplies', align: next });
+  });
+
+  $('btnTogglePortSymbols').addEventListener('click', () => {
+    const next = state.schematic.options.port_dir_symbols === false;
+    mutate({ op: 'set_port_symbols', enabled: next });
+  });
+
+  $('btnProbeVis').addEventListener('click', () => {
+    state.showAllProbes = !state.showAllProbes;
+    updateToolbarToggles();
+    updateProbeVisibility($('svgHost').querySelector('svg'));
+  });
+
+  $('btnToggleGrid').addEventListener('click', () => {
+    state.showGrid = !state.showGrid;
+    mutate({ op: 'reroute' });
+  });
+
+  $('btnPinJumpComp').addEventListener('click', () => {
+    if (state.selectedPin) selectComponent(state.selectedPin.comp);
+  });
+  $('btnProbePinCurrent').addEventListener('click', () => {
+    if (state.selectedPin) {
+      mutate({ op: 'add_probe', kind: { type: 'current', comp_id: state.selectedPin.comp, pin: state.selectedPin.pin } });
+      showToast(`Added current probe on ${state.selectedPin.comp}.${state.selectedPin.pin}`);
+    }
+  });
+  $('btnProbePinNetVoltage').addEventListener('click', () => {
+    if (!state.selectedPin) return;
+    const connNet = state.schematic.nets.find((n) =>
+      n.pins.some((pr) => pr.comp === state.selectedPin.comp && pr.pin === state.selectedPin.pin)
+    );
+    if (connNet) {
+      mutate({ op: 'add_probe', kind: { type: 'voltage', net_id: connNet.id } });
+      showToast(`Added voltage probe on net ${connNet.name}`);
+    }
+  });
+
+  $('btnSave').addEventListener('click', async () => {
+    $('fileMenu').classList.add('hidden');
+    try {
+      const res = await apiPost('/api/save', {
+        path: state.activeFile,
+        schematic: state.schematic,
+        export_assets: true,
+      });
+      showToast(`Saved: ${(res.saved || []).join(', ')}`);
+    } catch (err) {
+      showToast(`Save failed: ${err.message}`);
+    }
+  });
+
+  $('btnRotate').addEventListener('click', () => state.selectedComp && mutate({ op: 'rotate_comp', id: state.selectedComp }));
+  $('btnFlip').addEventListener('click', () => state.selectedComp && mutate({ op: 'flip_comp', id: state.selectedComp }));
+  $('btnDupComp').addEventListener('click', async () => {
+    const c = state.schematic?.components?.find((x) => x.id === state.selectedComp);
+    if (!c) return;
+    const [fw] = compFootprint(c);
+    await mutate({
+      op: 'add_comp',
+      kind: c.kind,
+      gx: c.gx + fw + 1,
+      gy: c.gy,
+      rot: c.rot,
+      flip: c.flip,
+      port_side: c.port_side,
+      block_pins: c.block_pins || [],
     });
-    state.activeFile = 'circuits/untitled.schematic.json';
-    state.cam.initialized = false;
-    clearSelection();
-    applyResponse(data);
-    showToast('Created blank schematic');
-  } catch (err) {
-    showToast(err.message);
-  }
-});
-$('btnExportSpice').addEventListener('click', async () => {
-  $('fileMenu').classList.add('hidden');
-  try {
-    const res = await apiPost('/api/export-spice', { schematic: state.schematic });
-    state.lastSpice = res;
-    $('spicePre').textContent = res.spice || '';
-    $('spiceModal').classList.remove('hidden');
-  } catch (err) {
-    showToast(`SPICE export failed: ${err.message}`);
-  }
-});
-$('btnCloseSpice').addEventListener('click', () => $('spiceModal').classList.add('hidden'));
-$('btnCopySpice').addEventListener('click', async () => {
-  if (!state.lastSpice?.spice) return;
-  await navigator.clipboard?.writeText(state.lastSpice.spice).catch(() => {});
-  showToast('Copied SPICE netlist');
-});
-$('btnDownloadSpice').addEventListener('click', () => {
-  if (!state.lastSpice?.spice) return;
-  const blob = new Blob([state.lastSpice.spice], { type: 'text/plain;charset=utf-8' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = state.lastSpice.filename || 'circuit.sp';
-  a.click();
-  URL.revokeObjectURL(a.href);
-});
+    showToast(`Duplicated ${c.id}`);
+  });
+  $('btnDelComp').addEventListener('click', async () => {
+    if (!state.selectedComp) return;
+    const id = state.selectedComp;
+    state.selectedComp = null;
+    await mutate({ op: 'remove_comp', id });
+    showToast(`Deleted ${id}`);
+  });
+  $('btnRenameComp').addEventListener('click', () => {
+    if (!state.selectedComp) return;
+    const next = $('compIdInput').value.trim();
+    if (!next || next === state.selectedComp) return;
+    const oldId = state.selectedComp;
+    state.selectedComp = next;
+    mutate({ op: 'rename_comp', id: oldId, new_id: next });
+  });
+  $('btnAddParam').addEventListener('click', () => {
+    if (!state.selectedComp) return;
+    const k = $('paramKeyInput').value.trim();
+    const v = $('paramValInput').value.trim();
+    if (!k) return;
+    $('paramKeyInput').value = '';
+    $('paramValInput').value = '';
+    mutate({ op: 'set_comp_param', id: state.selectedComp, key: k, value: v || null });
+  });
+  $('btnModuleExpand').addEventListener('click', () => {
+    const c = selectedModule();
+    if (c) mutate({ op: c.nest?.expanded ? 'collapse_module' : 'expand_module', id: c.id });
+  });
+  $('btnModuleFit').addEventListener('click', () => {
+    const c = selectedModule();
+    if (c) mutate({ op: 'fit_module', id: c.id });
+  });
+  $('btnModuleAutoplace').addEventListener('click', () => {
+    const c = selectedModule();
+    if (c) mutate({ op: 'autoplace_module', id: c.id });
+  });
+  $('btnAddBlockPin').addEventListener('click', () => {
+    const c = state.schematic?.components?.find((x) => x.id === state.selectedComp && x.kind === 'module');
+    if (!c) return;
+    const name = $('bpNameInput').value.trim();
+    const side = $('bpSideSelect').value;
+    if (!name) return;
+    $('bpNameInput').value = '';
+    const pins = [...(c.block_pins || []), { name, side }];
+    mutate({ op: 'set_module_pins', id: c.id, pins });
+  });
+  $('btnResetLabelPos').addEventListener('click', () => {
+    if (state.selectedComp) {
+      mutate({ op: 'set_label_offset', id: state.selectedComp, offset: null });
+      showToast('Reset label to default position');
+    }
+  });
+  $('btnApplyLabel').addEventListener('click', () => {
+    if (state.selectedComp) {
+      mutate({ op: 'set_label', id: state.selectedComp, label_tex: $('compLabelTex').value });
+    }
+  });
+  $('portDirSelect').addEventListener('change', () => {
+    if (state.selectedComp) {
+      mutate({ op: 'set_port_dir', id: state.selectedComp, dir: $('portDirSelect').value });
+    }
+  });
+  $('portSideSelect').addEventListener('change', () => {
+    if (state.selectedComp) {
+      mutate({ op: 'set_port_side', id: state.selectedComp, side: $('portSideSelect').value });
+    }
+  });
 
-$('btnClearWaypoints').addEventListener('click', () => {
-  if (state.selectedNet) mutate({ op: 'clear_net_waypoints', net_id: state.selectedNet });
-});
-$('btnProbeNetVoltage').addEventListener('click', () => {
-  if (state.selectedNet) {
-    mutate({ op: 'add_probe', kind: { type: 'voltage', net_id: state.selectedNet } });
-    showToast('Added voltage probe');
-  }
-});
-$('btnToggleBus').addEventListener('click', () => {
-  if (state.selectedNet) {
-    const w = parseInt($('busWidthInput').value, 10);
-    mutate({ op: 'toggle_bus_net', net_id: state.selectedNet, width: Number.isFinite(w) ? w : null });
-  }
-});
-$('btnSetBusWidth').addEventListener('click', () => {
-  if (state.selectedNet) {
-    const w = parseInt($('busWidthInput').value, 10);
-    mutate({ op: 'toggle_bus_net', net_id: state.selectedNet, width: Number.isFinite(w) ? w : null });
-  }
-});
+  $('btnRenameNet').addEventListener('click', () => {
+    if (!state.selectedNet) return;
+    const name = $('netNameInput').value.trim();
+    if (name) mutate({ op: 'rename_net', net_id: state.selectedNet, name });
+  });
+  $('btnDisconnectPin').addEventListener('click', () => {
+    if (state.selectedPin) {
+      mutate({ op: 'disconnect_pin', pin: state.selectedPin });
+      showToast(`Disconnected ${state.selectedPin.comp}.${state.selectedPin.pin}`);
+    }
+  });
 
-// Global Escape capture + keyboard shortcuts
-window.addEventListener('keydown', (ev) => {
-  if (ev.key === ' ') {
-    if (!document.activeElement || !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) {
-      state.spaceDown = true;
+  (function buildPalette() {
+    const pop = $('addPalette');
+    PALETTE_GROUPS.forEach(([title, items]) => {
+      const hdr = document.createElement('div');
+      hdr.className = 'palette-group-title';
+      hdr.textContent = title;
+      pop.appendChild(hdr);
+      const grid = document.createElement('div');
+      grid.className = 'palette-grid';
+      items.forEach((item) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'palette-btn';
+        b.textContent = item.label;
+        b.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          setPlacingSpec(item);
+        });
+        grid.appendChild(b);
+      });
+      pop.appendChild(grid);
+    });
+  })();
+
+  $('btnAddMenu').addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    $('fileMenu').classList.add('hidden');
+    $('addPalette').classList.toggle('hidden');
+  });
+  listen(window, 'click', (ev) => {
+    if (!ev.target.closest('.add-wrap')) $('addPalette').classList.add('hidden');
+    if (!ev.target.closest('.menu-wrap')) $('fileMenu').classList.add('hidden');
+  });
+  $('btnWireMode').addEventListener('click', () => setWireMode(!state.wireMode, false));
+  $('btnNewSchem').addEventListener('click', async () => {
+    $('fileMenu').classList.add('hidden');
+    try {
+      const data = await apiPost('/api/new-schematic', {
+        slug: 'untitled',
+        name: 'Untitled Schematic',
+        show_grid: state.showGrid,
+      });
+      state.activeFile = 'circuits/untitled.schematic.json';
+      state.cam.initialized = false;
+      clearSelection();
+      applyResponse(data);
+      showToast('Created blank schematic');
+    } catch (err) {
+      showToast(err.message);
     }
-  }
-  if (ev.key === 'Escape') {
-    ev.preventDefault();
-    if (!$('noteModal').classList.contains('hidden')) {
-      closeNoteModal(null);
-      return;
+  });
+  $('btnExportSpice').addEventListener('click', async () => {
+    $('fileMenu').classList.add('hidden');
+    try {
+      const res = await apiPost('/api/export-spice', { schematic: state.schematic });
+      state.lastSpice = res;
+      $('spicePre').textContent = res.spice || '';
+      $('spiceModal').classList.remove('hidden');
+    } catch (err) {
+      showToast(`SPICE export failed: ${err.message}`);
     }
-    if (!$('spiceModal').classList.contains('hidden')) {
-      $('spiceModal').classList.add('hidden');
-      return;
+  });
+  $('btnCloseSpice').addEventListener('click', () => $('spiceModal').classList.add('hidden'));
+  $('btnCopySpice').addEventListener('click', async () => {
+    if (!state.lastSpice?.spice) return;
+    await navigator.clipboard?.writeText(state.lastSpice.spice).catch(() => {});
+    showToast('Copied SPICE netlist');
+  });
+  $('btnDownloadSpice').addEventListener('click', () => {
+    if (!state.lastSpice?.spice) return;
+    const blob = new Blob([state.lastSpice.spice], { type: 'text/plain;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = state.lastSpice.filename || 'circuit.sp';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
+
+  $('btnClearWaypoints').addEventListener('click', () => {
+    if (state.selectedNet) mutate({ op: 'clear_net_waypoints', net_id: state.selectedNet });
+  });
+  $('btnProbeNetVoltage').addEventListener('click', () => {
+    if (state.selectedNet) {
+      mutate({ op: 'add_probe', kind: { type: 'voltage', net_id: state.selectedNet } });
+      showToast('Added voltage probe');
     }
-    if (!$('fileMenu').classList.contains('hidden') || !$('addPalette').classList.contains('hidden') || !$('optimizerMenu').classList.contains('hidden')) {
-      $('fileMenu').classList.add('hidden');
-      $('addPalette').classList.add('hidden');
-      $('optimizerMenu').classList.add('hidden');
-      return;
+  });
+  $('btnToggleBus').addEventListener('click', () => {
+    if (state.selectedNet) {
+      const w = parseInt($('busWidthInput').value, 10);
+      mutate({ op: 'toggle_bus_net', net_id: state.selectedNet, width: Number.isFinite(w) ? w : null });
     }
-    if (state.activeDragCancel) {
-      state.activeDragCancel();
-      return;
+  });
+  $('btnSetBusWidth').addEventListener('click', () => {
+    if (state.selectedNet) {
+      const w = parseInt($('busWidthInput').value, 10);
+      mutate({ op: 'toggle_bus_net', net_id: state.selectedNet, width: Number.isFinite(w) ? w : null });
     }
-    if (state.noteMode) { setNoteMode(false); return; }
-    if (state.placingSpec) { setPlacingSpec(null); return; }
-    if (state.wireMode) { setWireMode(false); return; }
-    if (document.activeElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) {
-      document.activeElement.blur();
-    }
-    clearSelection();
-    return;
-  }
-  if (!$('noteModal').classList.contains('hidden')) return;
-  if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'z') {
-    ev.preventDefault();
-    if (ev.shiftKey) doRedo();
-    else doUndo();
-    return;
-  }
-  if (document.activeElement && ['INPUT', 'TEXTAREA', 'SELECT', '[contenteditable]'].includes(document.activeElement.tagName)) return;
-  if (ev.key === 'p' || ev.key === 'P') {
-    ev.preventDefault();
-    setPreviewMode(!state.previewMode, true);
-    return;
-  }
-  if ((ev.key === 'n' || ev.key === 'N') && state.live) {
-    setNoteMode(!state.noteMode);
-    return;
-  }
-  if (state.previewMode) return;
-  if (ev.key === 'Tab' && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
-    const comps = state.schematic?.components || [];
-    if (!comps.length) return;
-    ev.preventDefault();
-    let ids = [];
-    if (tabCycle.x != null) {
-      for (const el of document.elementsFromPoint(tabCycle.x, tabCycle.y)) {
-        const g = el.closest && el.closest('#svgHost [data-comp]');
-        const id = g && g.getAttribute('data-comp');
-        if (id && !ids.includes(id) && comps.some((c) => c.id === id)) ids.push(id);
+  });
+
+  // Global Escape capture + keyboard shortcuts
+  listen(window, 'keydown', (ev) => {
+    // Shortcuts belong to the canvas: none while it is not on the page.
+    if (!$('stageViewport')?.isConnected) return;
+    if (ev.key === ' ') {
+      if (!document.activeElement || !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) {
+        state.spaceDown = true;
       }
     }
-    if (ids.length < 2) {
-      ids = [...comps].sort((a, b) => (a.gy - b.gy) || (a.gx - b.gx) || a.id.localeCompare(b.id)).map((c) => c.id);
+    if (ev.key === 'Escape') {
+      ev.preventDefault();
+      if (!$('noteModal').classList.contains('hidden')) {
+        closeNoteModal(null);
+        return;
+      }
+      if (!$('spiceModal').classList.contains('hidden')) {
+        $('spiceModal').classList.add('hidden');
+        return;
+      }
+      if (!$('fileMenu').classList.contains('hidden') || !$('addPalette').classList.contains('hidden') || !$('optimizerMenu').classList.contains('hidden')) {
+        $('fileMenu').classList.add('hidden');
+        $('addPalette').classList.add('hidden');
+        $('optimizerMenu').classList.add('hidden');
+        return;
+      }
+      if (state.activeDragCancel) {
+        state.activeDragCancel();
+        return;
+      }
+      if (state.noteMode) { setNoteMode(false); return; }
+      if (state.placingSpec) { setPlacingSpec(null); return; }
+      if (state.wireMode) { setWireMode(false); return; }
+      if (document.activeElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) {
+        document.activeElement.blur();
+      }
+      clearSelection();
+      return;
     }
-    const i = ids.indexOf(state.selectedComp);
-    const next = i < 0 ? (ev.shiftKey ? ids.length - 1 : 0) : (i + (ev.shiftKey ? -1 : 1) + ids.length) % ids.length;
-    selectComponent(ids[next]);
-    showToast(`${ids[next]}  (${next + 1}/${ids.length})`);
-    return;
-  }
-  if (ev.key === 'w' || ev.key === 'W') { setWireMode(!state.wireMode, false); return; }
-  if (!state.selectedComp) return;
-  if (ev.key === 'r' || ev.key === 'R') mutate({ op: 'rotate_comp', id: state.selectedComp });
-  if (ev.key === 'f' || ev.key === 'F') mutate({ op: 'flip_comp', id: state.selectedComp });
-  if (ev.key === 'd' || ev.key === 'D') $('btnDupComp').click();
-  if (ev.key === 'Delete' || ev.key === 'Backspace') $('btnDelComp').click();
-}, { capture: true });
+    if (!$('noteModal').classList.contains('hidden')) return;
+    if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'z') {
+      ev.preventDefault();
+      if (ev.shiftKey) doRedo();
+      else doUndo();
+      return;
+    }
+    if (document.activeElement && ['INPUT', 'TEXTAREA', 'SELECT', '[contenteditable]'].includes(document.activeElement.tagName)) return;
+    if (ev.key === 'p' || ev.key === 'P') {
+      ev.preventDefault();
+      setPreviewMode(!state.previewMode, true);
+      return;
+    }
+    if ((ev.key === 'n' || ev.key === 'N') && state.live) {
+      setNoteMode(!state.noteMode);
+      return;
+    }
+    if (state.previewMode) return;
+    if (ev.key === 'Tab' && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+      const comps = state.schematic?.components || [];
+      if (!comps.length) return;
+      ev.preventDefault();
+      let ids = [];
+      if (tabCycle.x != null) {
+        for (const el of document.elementsFromPoint(tabCycle.x, tabCycle.y)) {
+          const g = el.closest && el.closest('#svgHost [data-comp]');
+          const id = g && g.getAttribute('data-comp');
+          if (id && !ids.includes(id) && comps.some((c) => c.id === id)) ids.push(id);
+        }
+      }
+      if (ids.length < 2) {
+        ids = [...comps].sort((a, b) => (a.gy - b.gy) || (a.gx - b.gx) || a.id.localeCompare(b.id)).map((c) => c.id);
+      }
+      const i = ids.indexOf(state.selectedComp);
+      const next = i < 0 ? (ev.shiftKey ? ids.length - 1 : 0) : (i + (ev.shiftKey ? -1 : 1) + ids.length) % ids.length;
+      selectComponent(ids[next]);
+      showToast(`${ids[next]}  (${next + 1}/${ids.length})`);
+      return;
+    }
+    if (ev.key === 'w' || ev.key === 'W') { setWireMode(!state.wireMode, false); return; }
+    if (!state.selectedComp) return;
+    if (ev.key === 'r' || ev.key === 'R') mutate({ op: 'rotate_comp', id: state.selectedComp });
+    if (ev.key === 'f' || ev.key === 'F') mutate({ op: 'flip_comp', id: state.selectedComp });
+    if (ev.key === 'd' || ev.key === 'D') $('btnDupComp').click();
+    if (ev.key === 'Delete' || ev.key === 'Backspace') $('btnDelComp').click();
+  }, { capture: true });
 
-window.addEventListener('keyup', (ev) => {
-  if (ev.key === ' ') state.spaceDown = false;
-});
+  listen(window, 'keyup', (ev) => {
+    if (ev.key === ' ') state.spaceDown = false;
+  });
 
-// Floating zoom controls
-$('btnZoomIn').addEventListener('click', () => {
-  const vp = $('stageViewport');
-  zoomAtViewportPoint(vp.clientWidth / 2, vp.clientHeight / 2, 1.18);
-});
-$('btnZoomOut').addEventListener('click', () => {
-  const vp = $('stageViewport');
-  zoomAtViewportPoint(vp.clientWidth / 2, vp.clientHeight / 2, 1 / 1.18);
-});
-$('btnZoomFit').addEventListener('click', fitCameraToSchematic);
-$('zoomLabel').addEventListener('click', fitCameraToSchematic);
+  // Floating zoom controls
+  $('btnZoomIn').addEventListener('click', () => {
+    const vp = $('stageViewport');
+    zoomAtViewportPoint(vp.clientWidth / 2, vp.clientHeight / 2, 1.18);
+  });
+  $('btnZoomOut').addEventListener('click', () => {
+    const vp = $('stageViewport');
+    zoomAtViewportPoint(vp.clientWidth / 2, vp.clientHeight / 2, 1 / 1.18);
+  });
+  $('btnZoomFit').addEventListener('click', fitCameraToSchematic);
+  $('zoomLabel').addEventListener('click', fitCameraToSchematic);
 
-window.addEventListener('resize', applyCamera);
+  listen(window, 'resize', applyCamera);
 
 
+
+}

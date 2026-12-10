@@ -12,7 +12,7 @@
 //! "views": { "schema": { "adapted": { "by": "schem/keyed-svg@1", "from": "/schematics/schema" } } }
 //! ```
 //!
-//! The block's editor is schem's web editor, which speaks Studio's editor protocol. With feature
+//! The block's editor is schem's web editor, an in-page module (`web/editor/schem.js`). With feature
 //! `editor` it comes with this crate ([`EDITOR`]): a Studio built with it serves the editor
 //! itself, and the editor's layout session (schem-wasm's `SchemSession`) is part of Studio's
 //! module.
@@ -29,15 +29,19 @@ pub const SCHEMATIC: &str = "schem/schematic@1";
 /// The type the adaptor makes (gizmos' `gizmo/keyed-svg@1`: `{ svg, keyframes }`).
 pub const KEYED_SVG: &str = "gizmo/keyed-svg@1";
 
-/// schem's web editor in Studio's editor mode, with its files (feature `editor`; without it the
-/// file list is empty and no editor is offered).
+/// schem's web editor (offered with feature `editor`): an in-page module (`web/editor/schem.js`)
+/// whose views are the canvas and the sidebar's sections ([`VIEWS`]). Its files are `web/`, which
+/// a Studio's build copies (`package.metadata.gizmo` in Cargo.toml).
 pub const EDITOR: Editor = Editor {
     id: "schem",
     label: "Schematic (schem)",
     types: &[SCHEMATIC],
-    entry: "schem-editor.html?embed=1",
-    files: include!(concat!(env!("OUT_DIR"), "/editor_files.rs")),
+    module: "editor/schem.js",
 };
+
+/// The editor's views (`web/editor/schem.js`): `canvas`, the drawing with its toolbar, and the
+/// sidebar's sections: the selection's inspector, probes, nets and components.
+pub const VIEWS: [&str; 5] = ["canvas", "selection", "probes", "nets", "components"];
 
 #[cfg(feature = "packages")]
 mod circuit;
@@ -112,10 +116,10 @@ impl Component for SchemDrawing {
     }
 
     fn editors(&self) -> Vec<Editor> {
-        if EDITOR.files.is_empty() {
-            Vec::new()
-        } else {
+        if cfg!(feature = "editor") {
             vec![EDITOR]
+        } else {
+            Vec::new()
         }
     }
 
@@ -162,12 +166,6 @@ mod tests {
         let view = m.block("/views/schema").unwrap();
         assert_eq!(view.adaptors[0].id, "schem/keyed-svg@1");
         assert_eq!(view.adaptors[0].from, "/schematics/schema");
-        assert!(
-            m.block("/schematics/schema")
-                .unwrap()
-                .suggested_editors
-                .is_empty()
-        );
 
         let inst = instance(serde_json::from_str(INVERTER).unwrap());
         let issues = p.validate(&inst);

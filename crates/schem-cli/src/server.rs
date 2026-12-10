@@ -19,14 +19,65 @@ use serde_json::Value as JsonValue;
 
 use crate::live::LiveSession;
 
-const EMBEDDED_EDITOR_HTML: &str = include_str!("../../../web/schem-editor.html");
-const EMBEDDED_KEYFRAME_RUNTIME_JS: &str = include_str!("../../../web/keyframe-runtime.js");
-const EMBEDDED_ANNOTATION_LAYER_JS: &str = include_str!("../../../web/annotation-layer.js");
-const EMBEDDED_EDITOR_CSS: &str = include_str!("../../../web/editor/editor.css");
-const EMBEDDED_APP_JS: &str = include_str!("../../../web/editor/app.js");
-const EMBEDDED_CANVAS_JS: &str = include_str!("../../../web/editor/canvas.js");
-const EMBEDDED_SIDEBAR_JS: &str = include_str!("../../../web/editor/sidebar.js");
-const EMBEDDED_LIVE_JS: &str = include_str!("../../../web/editor/live.js");
+/// The editor's page and files, served at these paths (`web/`, embedded at build time).
+const EDITOR_FILES: &[(&str, &str, &str)] = &[
+    (
+        "/schem-editor.html",
+        "text/html; charset=utf-8",
+        include_str!("../../../web/schem-editor.html"),
+    ),
+    (
+        "/keyframe-runtime.js",
+        JS,
+        include_str!("../../../web/keyframe-runtime.js"),
+    ),
+    (
+        "/annotation-layer.js",
+        JS,
+        include_str!("../../../web/annotation-layer.js"),
+    ),
+    (
+        "/editor/editor.css",
+        "text/css; charset=utf-8",
+        include_str!("../../../web/editor/editor.css"),
+    ),
+    (
+        "/editor/schem.js",
+        JS,
+        include_str!("../../../web/editor/schem.js"),
+    ),
+    (
+        "/editor/host.js",
+        JS,
+        include_str!("../../../web/editor/host.js"),
+    ),
+    (
+        "/editor/views.js",
+        JS,
+        include_str!("../../../web/editor/views.js"),
+    ),
+    (
+        "/editor/app.js",
+        JS,
+        include_str!("../../../web/editor/app.js"),
+    ),
+    (
+        "/editor/canvas.js",
+        JS,
+        include_str!("../../../web/editor/canvas.js"),
+    ),
+    (
+        "/editor/sidebar.js",
+        JS,
+        include_str!("../../../web/editor/sidebar.js"),
+    ),
+    (
+        "/editor/live.js",
+        JS,
+        include_str!("../../../web/editor/live.js"),
+    ),
+];
+const JS: &str = "application/javascript; charset=utf-8";
 
 /// Canonical list of HTTP API routes exposed by `schem editor` (checked by API-parity tests).
 #[cfg_attr(not(test), allow(dead_code))]
@@ -405,63 +456,18 @@ fn handle_connection(
         return Ok(());
     };
 
+    if req.method == "GET" {
+        let path = if req.path == "/" {
+            "/schem-editor.html"
+        } else {
+            req.path.as_str()
+        };
+        if let Some((_, mime, body)) = EDITOR_FILES.iter().find(|(p, _, _)| *p == path) {
+            return write_response(&mut stream, 200, "OK", mime, body.as_bytes());
+        }
+    }
+
     match (req.method.as_str(), req.path.as_str()) {
-        ("GET", "/") | ("GET", "/schem-editor.html") => write_response(
-            &mut stream,
-            200,
-            "OK",
-            "text/html; charset=utf-8",
-            EMBEDDED_EDITOR_HTML.as_bytes(),
-        ),
-        ("GET", "/keyframe-runtime.js") => write_response(
-            &mut stream,
-            200,
-            "OK",
-            "application/javascript; charset=utf-8",
-            EMBEDDED_KEYFRAME_RUNTIME_JS.as_bytes(),
-        ),
-        ("GET", "/annotation-layer.js") => write_response(
-            &mut stream,
-            200,
-            "OK",
-            "application/javascript; charset=utf-8",
-            EMBEDDED_ANNOTATION_LAYER_JS.as_bytes(),
-        ),
-        ("GET", "/editor/editor.css") => write_response(
-            &mut stream,
-            200,
-            "OK",
-            "text/css; charset=utf-8",
-            EMBEDDED_EDITOR_CSS.as_bytes(),
-        ),
-        ("GET", "/editor/app.js") => write_response(
-            &mut stream,
-            200,
-            "OK",
-            "application/javascript; charset=utf-8",
-            EMBEDDED_APP_JS.as_bytes(),
-        ),
-        ("GET", "/editor/canvas.js") => write_response(
-            &mut stream,
-            200,
-            "OK",
-            "application/javascript; charset=utf-8",
-            EMBEDDED_CANVAS_JS.as_bytes(),
-        ),
-        ("GET", "/editor/sidebar.js") => write_response(
-            &mut stream,
-            200,
-            "OK",
-            "application/javascript; charset=utf-8",
-            EMBEDDED_SIDEBAR_JS.as_bytes(),
-        ),
-        ("GET", "/editor/live.js") => write_response(
-            &mut stream,
-            200,
-            "OK",
-            "application/javascript; charset=utf-8",
-            EMBEDDED_LIVE_JS.as_bytes(),
-        ),
         ("GET", "/api/symbols") => send_json(&mut stream, 200, &list_symbols_json()),
         ("GET", "/api/workspace") => {
             let files = discover_schematics(root);
