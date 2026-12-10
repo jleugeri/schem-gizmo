@@ -24,10 +24,8 @@ use crate::symbols::{
 };
 
 mod spec;
-mod widget;
 
 pub use spec::*;
-pub use widget::*;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
@@ -145,6 +143,26 @@ pub enum MutationOp {
     SetCrossingStyle {
         style: CrossingStyle,
     },
+    /// The supply voltage (V), what a voltage probe spans unless it has a range.
+    SetSupply {
+        volts: f32,
+    },
+    /// A note the user pins to the drawing (for an agent to read: schem-gizmo's `get_notes`).
+    AddNote {
+        gx: i32,
+        gy: i32,
+        text: String,
+        #[serde(default)]
+        target: Option<String>,
+    },
+    MoveNote {
+        id: u64,
+        gx: i32,
+        gy: i32,
+    },
+    DeleteNote {
+        id: u64,
+    },
     SetAlignSupplies {
         align: bool,
     },
@@ -172,6 +190,11 @@ pub enum MutationOp {
         label_offset: Option<[f32; 2]>,
         #[serde(default)]
         reset_label_offset: bool,
+        /// The values its drawing spans (V or A); `reset_range` goes back to the default.
+        #[serde(default)]
+        range: Option<[f32; 2]>,
+        #[serde(default)]
+        reset_range: bool,
     },
     AddComp {
         #[serde(default)]
@@ -238,6 +261,10 @@ pub enum MutationOp {
 impl MutationOp {
     /// Canonical list of all supported mutation op names (used by HTTP/MCP parity tests & schemas).
     pub const ALL_OP_NAMES: &'static [&'static str] = &[
+        "set_supply",
+        "add_note",
+        "move_note",
+        "delete_note",
         "move_comp",
         "rotate_comp",
         "flip_comp",
@@ -345,6 +372,7 @@ fn push_single_probe(schem: &mut Schematic, kind: ProbeKind, label_tex: Option<S
         show_path_effect: true,
         show_label: default_show_label,
         label_offset: None,
+        range: None,
     });
 }
 
@@ -640,6 +668,43 @@ fn apply_mutation_inner(schem: &mut Schematic, op: MutationOp) {
         MutationOp::SetCrossingStyle { style } => {
             schem.options.crossing_style = style;
         }
+        MutationOp::SetSupply { volts } => {
+            if volts.is_finite() && volts > 0.0 {
+                schem.options.supply_v = volts;
+            }
+        }
+        MutationOp::AddNote {
+            gx,
+            gy,
+            text,
+            target,
+        } => {
+            let text = text.trim().to_string();
+            if !text.is_empty() {
+                let id = schem.next_annotation_id();
+                schem.annotations.push(crate::ir::Annotation {
+                    id,
+                    kind: "note".into(),
+                    gx,
+                    gy,
+                    text,
+                    target,
+                    author: "user".into(),
+                    visible: true,
+                    active: true,
+                    resolved: false,
+                    reply: None,
+                });
+            }
+        }
+        MutationOp::MoveNote { id, gx, gy } => {
+            if let Some(n) = schem.annotation_mut(id) {
+                (n.gx, n.gy) = (gx, gy);
+            }
+        }
+        MutationOp::DeleteNote { id } => {
+            schem.annotations.retain(|n| n.id != id);
+        }
         MutationOp::SetPortSymbols { enabled } => {
             schem.options.port_dir_symbols = enabled;
         }
@@ -735,8 +800,19 @@ fn apply_mutation_inner(schem: &mut Schematic, op: MutationOp) {
             label_tex,
             label_offset,
             reset_label_offset,
+            range,
+            reset_range,
         } => {
             if let Some(p) = schem.probe_mut(&id) {
+                if reset_range {
+                    p.range = None;
+                } else if let Some([lo, hi]) = range
+                    && lo.is_finite()
+                    && hi.is_finite()
+                    && lo < hi
+                {
+                    p.range = Some([lo, hi]);
+                }
                 if let Some(v) = show_path_effect {
                     p.show_path_effect = v;
                 }
@@ -1422,5 +1498,38 @@ mod prune_tests {
         apply_mutation(&mut s, MutationOp::RemoveComp { id: "M1".into() });
         assert!(!names(&s).contains(&"ACK".to_string()));
         assert!(names(&s).contains(&"SMP".to_string()));
+    }
+}
+
+#[cfg(test)]
+mod note_tests {
+    use super::*;
+
+    #[test]
+    fn notes_are_added_moved_and_deleted_in_the_schematic() {
+        let mut s = Schematic::blank(String::from("n"), "N");
+        let op = |j: serde_json::Value| serde_json::from_value::<MutationOp>(j).unwrap();
+        apply_mutation(
+            &mut s,
+            op(serde_json::json!({ "op": "add_note", "gx": 2, "gy": 3, "text": " look here " })),
+        );
+        assert_eq!(
+            (
+                s.annotations.len(),
+                s.annotations[0].author.as_str(),
+                s.annotations[0].text.as_str()
+            ),
+            (1, "user", "look here")
+        );
+        apply_mutation(
+            &mut s,
+            op(serde_json::json!({ "op": "move_note", "id": 1, "gx": 5, "gy": 6 })),
+        );
+        assert_eq!((s.annotations[0].gx, s.annotations[0].gy), (5, 6));
+        apply_mutation(
+            &mut s,
+            op(serde_json::json!({ "op": "delete_note", "id": 1 })),
+        );
+        assert!(s.annotations.is_empty());
     }
 }

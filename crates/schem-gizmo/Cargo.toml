@@ -12,12 +12,16 @@ gizmo-package = { git = "https://github.com/jleugeri/gizmos" }
 schem-layout = { path = "../schem-layout" }
 serde_json = "1"
 schem-wasm = { path = "../schem-wasm", optional = true }
+# Draws frames for the tools' pictures (gizmo-keyframes, as a page does).
+gizmo-components = { git = "https://github.com/jleugeri/gizmos", optional = true }
 
 [features]
 # schem's web editor for `schem/schematic@1` blocks (its files: `package.metadata.gizmo` below),
 # with its session (schem-wasm) compiled into the module that includes this crate. Leave it off in
 # a gizmo's published runtime module.
 editor = ["dep:schem-wasm"]
+# schem's circuit tools for agents (`gizmo mcp`); native builds only.
+tools = ["dep:gizmo-components"]
 
 # The editors this crate brings (`gizmo_package::Editor`, by id): the folder a Studio's build copies
 # next to its module (e.g. gizmo-studio's scripts/copy-web.py), relative to this file.

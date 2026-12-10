@@ -53,8 +53,7 @@ export const CANVAS = `
   <div class="spacer"></div>
   <button type="button" class="tb-btn" id="btnOpenStudio" title="Open this schematic in Gizmo Studio, as a figure with a slider per probe"><svg class="tb-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>Studio</button>
   <button type="button" class="tb-btn" id="btnPreviewMode" title="Preview (P): a clean view with live signal controls"><svg class="tb-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4l12 8-12 8z"/></svg>Preview</button>
-  <button type="button" id="btnNote" class="tb-btn hidden" title="Annotate (N): click a spot to pin a note (for Claude, or as an explanation)"><svg class="tb-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H10l-6 4z"/></svg>Annotate</button>
-  <span id="liveBadge" class="badge ok hidden" title="Shared with the MCP session: changes from Claude appear here">live</span>
+  <button type="button" id="btnNote" class="tb-btn" title="Annotate (N): click a spot to pin a note (for Claude, or as an explanation)"><svg class="tb-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H10l-6 4z"/></svg>Annotate</button>
   <span id="issuesBadge" class="badge ok edit-only" title="Layout issues (click to list)" style="cursor:pointer">no issues</span>
   <span id="routeBadge" class="badge ok edit-only">0 crossings</span>
 </header>

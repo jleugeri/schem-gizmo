@@ -1,11 +1,11 @@
 # schem — design notes and handoff (2026-12-08)
 
 State of the `schem` tool (`~/Projects/cmos-gizmos`, Rust workspace: `crates/schem-layout` core,
-`crates/schem-cli` CLI + MCP server + editor host, `web/schem-editor.html` embedded via
-`include_str!`). Not a git repo — do not commit. After code changes:
-`cargo install --offline --path crates/schem-cli`; the user then restarts the MCP server
-(`/mcp` reconnect). Tests: `cargo test --release --offline` (29 tests), `cargo clippy --all-targets`
-is clean. README.md documents user-facing behaviour; this file records *why*.
+`crates/schem-cli` CLI on files, `crates/schem-gizmo` the editor and agents' tools for Gizmo
+Studio). Update (2026-12-10): schem-cli's editor server, its standalone page and its MCP server
+are gone; the editor runs in Studio and agents use `gizmo mcp` with schem-gizmo's tools. Sections
+below about the MCP server and the live editor session describe how it was. Tests:
+`cargo test`, `cargo clippy --all-targets` is clean. README.md documents user-facing behaviour; this file records *why*.
 
 For each area: what was considered, pros/cons, and what we settled on.
 

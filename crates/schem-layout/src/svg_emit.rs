@@ -3,7 +3,9 @@
 //!    junction `<circle>` markers, bus slashes, `Straight`/`Hop` crossings.
 //! 2. `#probes-path-layer`: optional signal-path COPIES for active probes:
 //!    - Voltage probes: glow + colored overlay path spanning normalized `< 0`, `0..1`, and `> 1`.
-//!    - Current probes: dashed animated flow overlay path driven by normalized `0..1` magnitude & phase.
+//!    - Current probes: a dashed flow overlay path that runs by itself (an SVG `<animate>` on its
+//!      dash offset); the current only sets how far it runs per second (speed and direction),
+//!      its width and opacity. No key is integrated over time.
 //! 3. `#symbols-layer`: authentic CircuiTikZ vector bodies + floating pin stubs + clickable pin hit targets.
 //! 4. `#probes-overlay-layer`: generalized component-owned state overlays (e.g. rotating MOSFET switch arm).
 //! 5. `#labels-layer`: post-routing movable KaTeX `<foreignObject>` labels using direct absolute `x`/`y`
@@ -808,8 +810,6 @@ pub fn render_svg_with_mode(
     .schem-net.hover-focus .schem-wire { stroke: #1d4ed8 !important; stroke-width: 3.2 !important; }
     .schem-waypoint { fill: #ffffff; stroke: #2563eb; stroke-width: 1.8; cursor: grab; }
     .schem-waypoint:hover { fill: #dbeafe; stroke: #1d4ed8; r: 5.5; }
-    @keyframes schem-flow-preview { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -20; } }
-    .probe-i-flow.editor-preview { animation: schem-flow-preview 1.1s linear infinite; }
     svg.probes-selected-only .probe-item:not(.probe-visible) { display: none; }
     .schem-comp { cursor: grab; }
     .schem-comp:active { cursor: grabbing; }
@@ -1010,10 +1010,11 @@ pub fn render_svg_with_mode(
                     String::new()
                 };
                 if !d.is_empty() {
-                    let preview_cls = if editor_mode { " editor-preview" } else { "" };
+                    // While editing, the flow runs forward until values say otherwise.
+                    let run = if editor_mode { -20 } else { 0 };
                     let _ = writeln!(
                         svg,
-                        r##"    <path id="probe-{pid}-flow" class="probe-item probe-i-flow{preview_cls}" data-probe="{pid}" {t_attrs} stroke="#059669" stroke-width="2.4" opacity="0.85" d="{d}"/>"##
+                        r##"    <path id="probe-{pid}-flow" class="probe-item probe-i-flow" data-probe="{pid}" {t_attrs} stroke="#059669" stroke-width="2.4" opacity="0.85" d="{d}"><animate id="probe-{pid}-flow-run" attributeName="stroke-dashoffset" from="0" to="{run}" dur="1s" repeatCount="indefinite"/></path>"##
                     );
                 }
             }
@@ -1168,11 +1169,12 @@ pub fn render_svg_with_mode(
         let kind_str = if is_current { "current" } else { "voltage" };
         let default_readout = "0.00";
         let arrow_prefix = if is_current { "→ " } else { "" };
+        let unit = if is_current { " A" } else { " V" };
 
         let _ = writeln!(
             svg,
             r##"    <g id="probe-{pid}-label-group" class="probe-item schem-probe-label{kind_cls}" data-probe="{pid}" data-probe-kind="{kind_str}" {t_attrs} data-anchor-x="{ax:.2}" data-anchor-y="{ay:.2}" data-offset-x="{ox_l:.2}" data-offset-y="{oy_l:.2}" data-label-x="{lx:.2}" data-label-y="{ly:.2}" data-tex="{tex}" data-html="{html}" data-readout="{default_readout}">
-      <text x="{lx:.2}" y="{ly:.2}" text-anchor="middle" dominant-baseline="central" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#334155"><tspan>{arrow_prefix}</tspan>{plain}<tspan{val_dy}> = </tspan><tspan id="probe-{pid}-val">{default_readout}</tspan></text>
+      <text x="{lx:.2}" y="{ly:.2}" text-anchor="middle" dominant-baseline="central" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#334155"><tspan>{arrow_prefix}</tspan>{plain}<tspan{val_dy}> = </tspan><tspan id="probe-{pid}-val">{default_readout}</tspan><tspan>{unit}</tspan></text>
     </g>"##,
             ox_l = offset[0],
             oy_l = offset[1],
@@ -1282,17 +1284,38 @@ fn emit_routed_net(
     svg.push_str("    </g>\n");
 }
 
+/// A probe's name for people: its label (TeX, as written), else what it measures.
+fn probe_label(probe: &crate::ir::Probe, fallback: &str) -> String {
+    if probe.label_tex.is_empty() {
+        fallback.to_string()
+    } else {
+        probe.label_tex.clone()
+    }
+}
+
 /// Generate a selective `gizmo-core` `*.keyframes.json` emitting keys ONLY for active probes
+/// What a floating (high-impedance) net looks like: grey, dashed, readout "Z".
+const FLOAT_RGBA: [f64; 4] = [0.62, 0.64, 0.68, 1.0];
+const FLOAT_DASH: &str = "5 4";
+const FLOAT_TEXT: &str = "Z";
+
 /// (combining net/pin probe keys with the selected subset of component-owned state keyframes).
 pub fn generate_keyframes_json(schem: &Schematic, routed: &RoutedSchematic) -> JsonValue {
     let mut base = Map::new();
     let mut keys = Map::new();
     let mut format_map = Map::new();
+    // What each quantity key is: its unit, the values its drawing spans, a label. Keys take
+    // values in volts and amperes, as a simulation (or a state machine) gives them.
+    let mut quantities = Map::new();
+    // What a key shows when its net floats (`null` / "Z"): grey dashed wires, label "Z".
+    let mut floating = Map::new();
 
     for probe in &schem.probes {
         let pid = &probe.id;
         match &probe.kind {
             ProbeKind::Voltage { net_id } => {
+                let [lo, hi] = probe.range.unwrap_or([0.0, schem.options.supply_v]);
+                let at = |c: f32| lo + c * (hi - lo);
                 let alias_groups = crate::hier::net_alias_groups(schem);
                 let group: Vec<&String> = alias_groups
                     .iter()
@@ -1334,9 +1357,10 @@ pub fn generate_keyframes_json(schem: &Schematic, routed: &RoutedSchematic) -> J
                     && probe_anchor_px(schem, routed, probe, 0.0, 0.0, 30.0).is_some()
                 {
                     let val_t = format!("probe-{pid}-val.text");
-                    base.insert(val_t.clone(), serde_json::json!(0.0));
+                    base.insert(val_t.clone(), serde_json::json!(lo));
+                    format_map.insert(val_t.clone(), serde_json::json!("{:.2}"));
                     for i in 0..5 {
-                        stops_vals[i].insert(val_t.clone(), serde_json::json!(coords[i]));
+                        stops_vals[i].insert(val_t.clone(), serde_json::json!(at(coords[i])));
                     }
                 }
 
@@ -1345,7 +1369,7 @@ pub fn generate_keyframes_json(schem: &Schematic, routed: &RoutedSchematic) -> J
                         .map(|i| {
                             serde_json::json!({
                                 "name": names[i],
-                                "coord": coords[i],
+                                "coord": at(coords[i]),
                                 "values": JsonValue::Object(stops_vals[i].clone()),
                             })
                         })
@@ -1354,7 +1378,37 @@ pub fn generate_keyframes_json(schem: &Schematic, routed: &RoutedSchematic) -> J
                         .net(net_id)
                         .map(crate::hier::net_key_name)
                         .unwrap_or_else(|| net_id.clone());
-                    keys.insert(format!("v({net_name})"), JsonValue::Array(stops));
+                    let key = format!("v({net_name})");
+                    let mut fl = Map::new();
+                    for attr_key in stops_vals[0].keys() {
+                        let Some((id, attr)) = attr_key.rsplit_once('.') else {
+                            continue;
+                        };
+                        match attr {
+                            "stroke" => {
+                                fl.insert(attr_key.clone(), serde_json::json!(FLOAT_RGBA));
+                                let dash = format!("{id}.stroke-dasharray");
+                                fl.insert(dash.clone(), serde_json::json!(FLOAT_DASH));
+                                base.insert(dash, serde_json::json!("none"));
+                            }
+                            "fill" => {
+                                fl.insert(attr_key.clone(), serde_json::json!(FLOAT_RGBA));
+                            }
+                            "text" => {
+                                fl.insert(attr_key.clone(), serde_json::json!(FLOAT_TEXT));
+                            }
+                            "opacity" => {
+                                fl.insert(attr_key.clone(), serde_json::json!(0.25));
+                            }
+                            _ => {}
+                        }
+                    }
+                    floating.insert(key.clone(), JsonValue::Object(fl));
+                    quantities.insert(
+                        key.clone(),
+                        serde_json::json!({ "unit": "V", "range": [lo, hi], "label": probe_label(probe, &net_name) }),
+                    );
+                    keys.insert(key, JsonValue::Array(stops));
                 }
             }
 
@@ -1373,6 +1427,7 @@ pub fn generate_keyframes_json(schem: &Schematic, routed: &RoutedSchematic) -> J
                 } else {
                     format!("i({comp_id}:{pin})")
                 };
+                let [lo, hi] = probe.range.unwrap_or([-1.0, 1.0]);
 
                 let mut mag_neg = Map::new();
                 let mut mag_zero = Map::new();
@@ -1381,27 +1436,23 @@ pub fn generate_keyframes_json(schem: &Schematic, routed: &RoutedSchematic) -> J
                 if probe.show_path_effect && net_has_path {
                     let flow_o = format!("probe-{pid}-flow.opacity");
                     let flow_w = format!("probe-{pid}-flow.stroke-width");
-                    let flow_off = format!("probe-{pid}-flow.stroke-dashoffset");
+                    // The dashes run by themselves: the current sets how far they run in a
+                    // second (the dash pattern repeats every 10 px), so speed follows it.
+                    let flow_run = format!("probe-{pid}-flow-run.to");
 
                     base.insert(flow_o.clone(), serde_json::json!(0.0));
                     base.insert(flow_w.clone(), serde_json::json!(1.6));
-                    base.insert(flow_off.clone(), serde_json::json!(0.0));
+                    base.insert(flow_run.clone(), serde_json::json!(0.0));
 
                     mag_neg.insert(flow_o.clone(), serde_json::json!(0.95));
                     mag_neg.insert(flow_w.clone(), serde_json::json!(3.0));
+                    mag_neg.insert(flow_run.clone(), serde_json::json!(20.0));
                     mag_zero.insert(flow_o.clone(), serde_json::json!(0.0));
                     mag_zero.insert(flow_w.clone(), serde_json::json!(1.6));
+                    mag_zero.insert(flow_run.clone(), serde_json::json!(0.0));
                     mag_pos.insert(flow_o, serde_json::json!(0.95));
                     mag_pos.insert(flow_w, serde_json::json!(3.0));
-
-                    keys.insert(
-                        format!("{spice_key}:phase"),
-                        serde_json::json!([
-                            { "name": "rev",   "coord": -1.0, "values": { &flow_off:  10.0 } },
-                            { "name": "start", "coord":  0.0, "values": { &flow_off:   0.0 } },
-                            { "name": "fwd",   "coord":  1.0, "values": { &flow_off: -10.0 } },
-                        ]),
-                    );
+                    mag_pos.insert(flow_run, serde_json::json!(-20.0));
                 }
 
                 if probe.show_label
@@ -1409,18 +1460,23 @@ pub fn generate_keyframes_json(schem: &Schematic, routed: &RoutedSchematic) -> J
                 {
                     let val_t = format!("probe-{pid}-val.text");
                     base.insert(val_t.clone(), serde_json::json!(0.0));
-                    mag_neg.insert(val_t.clone(), serde_json::json!(-1.0));
+                    format_map.insert(val_t.clone(), serde_json::json!("{:.2}"));
+                    mag_neg.insert(val_t.clone(), serde_json::json!(lo));
                     mag_zero.insert(val_t.clone(), serde_json::json!(0.0));
-                    mag_pos.insert(val_t, serde_json::json!(1.0));
+                    mag_pos.insert(val_t, serde_json::json!(hi));
                 }
 
                 if !mag_zero.is_empty() {
+                    quantities.insert(
+                        spice_key.clone(),
+                        serde_json::json!({ "unit": "A", "range": [lo, hi], "label": probe_label(probe, comp_id) }),
+                    );
                     keys.insert(
                         spice_key,
                         serde_json::json!([
-                            { "name": "neg_max", "coord": -1.0, "values": JsonValue::Object(mag_neg) },
-                            { "name": "zero",    "coord":  0.0, "values": JsonValue::Object(mag_zero) },
-                            { "name": "pos_max", "coord":  1.0, "values": JsonValue::Object(mag_pos) },
+                            { "name": "neg_max", "coord": lo, "values": JsonValue::Object(mag_neg) },
+                            { "name": "zero",    "coord": 0.0, "values": JsonValue::Object(mag_zero) },
+                            { "name": "pos_max", "coord": hi, "values": JsonValue::Object(mag_pos) },
                         ]),
                     );
                 }
@@ -1498,6 +1554,12 @@ pub fn generate_keyframes_json(schem: &Schematic, routed: &RoutedSchematic) -> J
         root.insert("format".into(), JsonValue::Object(format_map));
     }
     root.insert("keys".into(), JsonValue::Object(keys));
+    if !quantities.is_empty() {
+        root.insert("quantities".into(), JsonValue::Object(quantities));
+    }
+    if !floating.is_empty() {
+        root.insert("floating".into(), JsonValue::Object(floating));
+    }
     if !annotations.is_empty() {
         root.insert("annotations".into(), JsonValue::Array(annotations));
     }
@@ -1766,5 +1828,44 @@ mod annotation_tests {
         );
         assert_eq!(kf["base"]["@ann:1.active"], 1.0);
         assert_eq!(kf["base"]["@ann:2.visible"], 0.0);
+    }
+}
+
+#[cfg(test)]
+mod quantity_tests {
+    use super::*;
+    use crate::route_schematic;
+
+    #[test]
+    fn probe_keys_take_volts_and_amperes() {
+        let mut s: Schematic =
+            serde_json::from_str(include_str!("../../../circuits/inverter.schematic.json"))
+                .unwrap();
+        s.options.supply_v = 1.8;
+        let i = s
+            .probes
+            .iter()
+            .position(|p| matches!(p.kind, ProbeKind::Current { .. }))
+            .unwrap();
+        s.probes[i].range = Some([-2e-4, 2e-4]);
+        let routed = route_schematic(&s);
+        let kf = generate_keyframes_json(&s, &routed);
+        let v = &kf["keys"]["v(x)"];
+        let coords: Vec<f64> = v
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["coord"].as_f64().unwrap())
+            .collect();
+        assert!(
+            (coords[1] - 0.0).abs() < 1e-6 && (coords[3] - 1.8).abs() < 1e-5,
+            "{coords:?}"
+        );
+        assert_eq!(kf["quantities"]["v(x)"]["unit"], "V");
+        assert_eq!(kf["quantities"]["v(x)"]["label"], "V_{x}");
+        let i = &kf["keys"]["i(Mp:d)"];
+        assert!((i[2]["coord"].as_f64().unwrap() - 2e-4).abs() < 1e-9);
+        assert_eq!(kf["quantities"]["i(Mp:d)"]["unit"], "A");
+        assert!(render_svg(&s, &routed, false).contains("<tspan> V</tspan>"));
     }
 }

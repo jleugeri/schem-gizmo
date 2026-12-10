@@ -296,11 +296,32 @@ export function renderSidebar() {
     $('selFooter').textContent = 'Selected: none';
   }
 
+  // A probe's range: the values its key takes (V or A) from the lowest to the highest look.
+  const rangeRow = (p) => {
+    const unit = p.kind.type === 'current' ? 'A' : 'V';
+    const dflt = p.kind.type === 'current' ? [-1, 1] : [0, state.schematic.options?.supply_v ?? 1];
+    const [lo, hi] = p.range || ['', ''];
+    return `<div class="row" style="gap:4px;font-size:11px;color:var(--muted);margin-bottom:4px" title="The values its key takes, as a simulation gives them (empty: ${dflt[0]} to ${dflt[1]} ${unit})">
+      <span>Range</span><input data-range="lo" type="number" step="any" style="width:62px" placeholder="${dflt[0]}" value="${lo}">
+      <span>to</span><input data-range="hi" type="number" step="any" style="width:62px" placeholder="${dflt[1]}" value="${hi}"><span>${unit}</span></div>`;
+  };
+
   // Probes list
   const probes = state.schematic.probes || [];
   $('probeCount').textContent = String(probes.length);
   const pl = $('probesList');
   pl.innerHTML = '';
+  // The supply voltage: what a voltage probe's drawing spans unless it has its own range.
+  const supply = document.createElement('label');
+  supply.className = 'row';
+  supply.style.cssText = 'gap:6px;font-size:11.5px;margin-bottom:6px';
+  supply.title = 'A voltage probe’s key (v(net)) runs from 0 to this, in volts, unless the probe has its own range.';
+  supply.innerHTML = `<span>Supply</span><input type="number" step="any" min="0" style="width:70px" value="${state.schematic.options?.supply_v ?? 1}"><span class="muted">V</span>`;
+  supply.querySelector('input').addEventListener('change', (e) => {
+    const v = parseFloat(e.target.value);
+    if (v > 0) mutate({ op: 'set_supply', volts: v });
+  });
+  pl.appendChild(supply);
   if (probes.length === 0) {
     pl.innerHTML = '<div class="muted">No probes yet — select a component, wire, or pin to add one. Only probed items emit animation keys.</div>';
   } else {
@@ -325,6 +346,7 @@ export function renderSidebar() {
           <strong style="font-family:var(--mono)">${desc}</strong>
           <button type="button" class="sm" data-rm="1">×</button>
         </div>
+        ${isCompState ? '' : rangeRow(p)}
         ${hasLabelToggle ? `
           <div class="row" style="font-size:11px;color:var(--muted)">
             ${isCompState ? '' : `<label class="row" style="gap:3px"><input type="checkbox" data-pe="1" ${p.show_path_effect ? 'checked' : ''}><span>${p.kind.type === 'voltage' ? 'Glow/color' : 'Dashed flow'}</span></label>`}
@@ -351,6 +373,16 @@ export function renderSidebar() {
         ev.stopPropagation();
         mutate({ op: 'remove_probe', id: p.id });
       });
+      // The values its drawing spans: what its key (v(net), i(…)) takes, in V or A.
+      for (const inp of card.querySelectorAll('[data-range]')) {
+        inp.addEventListener('change', () => {
+          const [lo, hi] = [...card.querySelectorAll('[data-range]')].map((x) => x.value.trim());
+          if (lo === '' && hi === '') return mutate({ op: 'update_probe', id: p.id, reset_range: true });
+          const r = [parseFloat(lo), parseFloat(hi)];
+          if (!(r[0] < r[1])) return showToast('The range needs a lower and a higher value');
+          mutate({ op: 'update_probe', id: p.id, range: r });
+        });
+      }
       if (hasLabelToggle) {
         const peEl = card.querySelector('[data-pe]');
         if (peEl) {
@@ -884,7 +916,7 @@ export function bindSidebar() {
       setPreviewMode(!state.previewMode, true);
       return;
     }
-    if ((ev.key === 'n' || ev.key === 'N') && state.live) {
+    if (ev.key === 'n' || ev.key === 'N') {
       setNoteMode(!state.noteMode);
       return;
     }

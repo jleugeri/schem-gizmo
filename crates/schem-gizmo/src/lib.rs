@@ -20,7 +20,7 @@
 use std::sync::Arc;
 
 use gizmo_package::{Adaptor, Block, Component, Editor, Instance, Issue, TypeRef};
-use schem_layout::{Schematic, gizmo_view};
+use schem_layout::gizmo_view;
 use serde_json::{Value, json};
 
 /// The type of a schematic block.
@@ -46,6 +46,10 @@ pub const VIEWS: [&str; 5] = ["canvas", "selection", "probes", "nets", "componen
 /// The editor's layout session, exported by the WASM module that includes this crate.
 #[cfg(feature = "editor")]
 pub use schem_wasm::SchemSession;
+#[cfg(feature = "tools")]
+pub mod tools;
+/// The schematic (the block type `schem/schematic@1`), for those who build one.
+pub use schem_layout::Schematic;
 
 /// The drawing of a schematic: `(svg, keyframes)`.
 pub fn drawing(schem: &Schematic) -> (String, Value) {
@@ -116,6 +120,11 @@ impl Component for SchemDrawing {
         } else {
             Vec::new()
         }
+    }
+
+    #[cfg(feature = "tools")]
+    fn tools(&self) -> Vec<gizmo_package::Tool> {
+        tools::tools()
     }
 
     fn adaptors(&self) -> Vec<(String, String, Arc<dyn Adaptor>)> {

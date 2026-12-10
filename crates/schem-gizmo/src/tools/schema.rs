@@ -1,33 +1,6 @@
 use schem_layout::MutationOp;
 use serde_json::{Value as JsonValue, json};
 
-#[cfg_attr(not(test), allow(dead_code))]
-pub const MCP_TOOL_NAMES: &[&str] = &[
-    "list_symbols",
-    "build_circuit",
-    "import_circuit",
-    "edit_circuit",
-    "autoplace_circuit",
-    "undo",
-    "redo",
-    "get_circuit",
-    "check_layout",
-    "get_routes",
-    "inspect_point",
-    "get_labels",
-    "render_png",
-    "render_svg",
-    "export_gizmo",
-    "export_spice",
-    "open_editor",
-    "get_values",
-    "set_values",
-    "get_annotations",
-    "resolve_annotation",
-    "add_annotation",
-    "clear_annotations",
-];
-
 fn values_schema() -> JsonValue {
     json!({
         "type": "object",
@@ -36,7 +9,7 @@ fn values_schema() -> JsonValue {
     })
 }
 
-/// Build the full `tools/list` schema array.
+/// schem's tool schemas (from its former MCP server); [`super::tools`] picks and renames them.
 pub fn mcp_tools_list() -> Vec<JsonValue> {
     let op_enum: Vec<JsonValue> = MutationOp::ALL_OP_NAMES.iter().map(|s| json!(s)).collect();
     let schematic_arg = json!({ "type": "object", "description": "Optional explicit Schematic JSON (as returned by get_circuit); defaults to the session circuit." });

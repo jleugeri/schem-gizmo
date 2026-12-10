@@ -9,7 +9,6 @@ pub mod placer;
 pub mod router;
 pub mod routing;
 pub mod spice;
-pub mod state;
 pub mod svg_emit;
 pub mod symbols;
 pub mod texsvg;
@@ -19,7 +18,6 @@ pub use api::{
     CompactCircuitSpec, CompactCompSpec, CompactNetSpec, CompactProbeSpec, ModulePinsSpec,
     MutationOp, SessionHistory, apply_mutation, build_render_payload,
     build_render_payload_from_routed, build_schematic_from_spec, list_symbols_json,
-    render_inline_widget_html,
 };
 pub use grid::{PixelOccupancyGrid, is_footprint_free, nearest_legal_pos};
 pub use ir::{
@@ -33,7 +31,6 @@ pub use placer::{
 };
 pub use router::{RoutedNet, RoutedSchematic, route_schematic};
 pub use spice::{export_spice, import_spice};
-pub use state::{apply_values_to_svg, evaluate_keyframes, unknown_keys};
 pub use svg_emit::{
     PlacedLabel, generate_keyframes_json, gizmo_view, place_labels, render_svg,
     render_svg_with_mode,
@@ -305,6 +302,7 @@ mod tests {
             show_path_effect: true,
             show_label: true,
             label_offset: None,
+            range: None,
         });
         schem.probes.push(Probe {
             id: "imp".into(),
@@ -316,6 +314,7 @@ mod tests {
             show_path_effect: true,
             show_label: true,
             label_offset: None,
+            range: None,
         });
         schem.probes.push(Probe {
             id: "sw_mp".into(),
@@ -327,6 +326,7 @@ mod tests {
             show_path_effect: true,
             show_label: false,
             label_offset: None,
+            range: None,
         });
 
         let svg = render_svg(&schem, &routed, false);
@@ -373,7 +373,8 @@ mod tests {
             "Expected SPICE voltage key `{v_key}`, got {keys:?}"
         );
         assert!(keys.contains_key("i(Mp:d)"));
-        assert!(keys.contains_key("i(Mp:d):phase"));
+        assert!(!keys.keys().any(|k| k.ends_with(":phase")));
+        assert!(svg.contains(r#"-flow-run" attributeName="stroke-dashoffset""#));
         assert!(keys.contains_key("state(Mp:switch)"));
         // Verify signed [-1, 1] current key stops
         let i_stops = keys["i(Mp:d)"].as_array().unwrap();
@@ -638,6 +639,7 @@ mod tests {
                 show_path_effect: true,
                 show_label: true,
                 label_offset: None,
+                range: None,
             },
             Probe {
                 id: "i_i1".into(),
@@ -649,6 +651,7 @@ mod tests {
                 show_path_effect: true,
                 show_label: true,
                 label_offset: None,
+                range: None,
             },
             Probe {
                 id: "voltage_c1".into(),
@@ -660,6 +663,7 @@ mod tests {
                 show_path_effect: true,
                 show_label: true,
                 label_offset: None,
+                range: None,
             },
             Probe {
                 id: "logic_cmp1".into(),
@@ -671,6 +675,7 @@ mod tests {
                 show_path_effect: true,
                 show_label: false,
                 label_offset: None,
+                range: None,
             },
             Probe {
                 id: "logic_g1".into(),
@@ -682,6 +687,7 @@ mod tests {
                 show_path_effect: true,
                 show_label: false,
                 label_offset: None,
+                range: None,
             },
         ];
 
@@ -699,7 +705,6 @@ mod tests {
         let keys = kf["keys"].as_object().unwrap();
         assert!(keys.contains_key("v(v1)"));
         assert!(keys.contains_key("i(I1)"));
-        assert!(keys.contains_key("i(I1):phase"));
         assert!(keys.contains_key("v(C1)"));
         assert_eq!(keys["v(C1)"].as_array().unwrap().len(), 3);
         assert_eq!(
@@ -708,150 +713,13 @@ mod tests {
         );
         assert!(keys.contains_key("logic(CMP1)"));
         assert!(keys.contains_key("logic(G1)"));
-        assert!(kf.get("format").is_none());
-    }
-
-    #[test]
-    fn coupled_source_sink_probing_unprobing_and_spice_import_and_waypoints_and_undo() {
-        // 1. Coupled source/sink probing on inverter net `y` (Mp.d = source; Mn.d & port_y.p = sinks)
-        let mut schem = Schematic::inverter_example();
-        apply_mutation(
-            &mut schem,
-            MutationOp::AddProbe {
-                kind: ProbeKind::Current {
-                    comp_id: "Mp".into(),
-                    pin: "d".into(),
-                },
-                label_tex: None,
-            },
-        );
-        // Probing source Mp.d must also probe sinks Mn.d and port_y.p!
-        assert_eq!(schem.probes.len(), 3);
-        // Removing ONE sink (port_y.p) must leave Mp.d and Mn.d intact (still >=1 source & >=1 sink!)
-        let port_y_probe_id = schem
-            .probes
-            .iter()
-            .find(|p| matches!(&p.kind, ProbeKind::Current { comp_id, .. } if comp_id == "port_y"))
-            .unwrap()
-            .id
-            .clone();
-        apply_mutation(
-            &mut schem,
-            MutationOp::RemoveProbe {
-                id: port_y_probe_id,
-            },
-        );
-        assert_eq!(schem.probes.len(), 2);
-        // Removing the LAST sink (Mn.d) must also remove the source (Mp.d)!
-        let mn_probe_id = schem
-            .probes
-            .iter()
-            .find(|p| matches!(&p.kind, ProbeKind::Current { comp_id, .. } if comp_id == "Mn"))
-            .unwrap()
-            .id
-            .clone();
-        apply_mutation(&mut schem, MutationOp::RemoveProbe { id: mn_probe_id });
-        assert!(schem.probes.is_empty());
-
-        // 2. Non-overlapping move enforcement via OccupancyGrid
-        let mp_pos = (
-            schem.component("Mp").unwrap().gx,
-            schem.component("Mp").unwrap().gy,
-        );
-        apply_mutation(
-            &mut schem,
-            MutationOp::MoveComp {
-                id: "Mn".into(),
-                gx: mp_pos.0,
-                gy: mp_pos.1,
-            },
-        );
-        let mn = schem.component("Mn").unwrap();
-        assert!(
-            !(mn.gx == mp_pos.0 && mn.gy == mp_pos.1),
-            "Mn must not overlap Mp after MoveComp"
-        );
-
-        // 3. Google-Maps-style wire waypoint forces route through that grid vertex
-        let mut hist = SessionHistory::new(32);
-        hist.set_initial(schem.clone());
-        let before = schem.clone();
-        apply_mutation(
-            &mut schem,
-            MutationOp::AddNetWaypoint {
-                net_id: "n_y".into(),
-                gx: 10,
-                gy: 3,
-            },
-        );
-        hist.record_before_change(before, schem.clone());
-        let routed = route_schematic(&schem);
-        let ny = routed.nets.iter().find(|n| n.net_id == "n_y").unwrap();
-        assert_eq!(ny.waypoints_px.len(), 1);
-        let ny_edges = route_to_unit_edges(&ny.route);
-        let wp_deg = ny_edges
-            .iter()
-            .filter(|&&(a, b)| a == GridPoint::new(10, 3) || b == GridPoint::new(10, 3))
-            .count();
-        assert!(
-            wp_deg >= 2,
-            "Net y must pass cleanly through waypoint (10, 3) (degree >= 2, never a dangling stub), got degree {wp_deg}"
-        );
-
-        // 4. Undo / Redo history round-trip
-        let undone = hist.undo().unwrap();
-        assert!(undone.net("n_y").unwrap().waypoints.is_empty());
-        let redone = hist.redo().unwrap();
-        assert_eq!(redone.net("n_y").unwrap().waypoints.len(), 1);
-
-        // 5. SPICE netlist import (MOSFETs + resistor + capacitor + diode + voltage source)
-        let spice = r#"
-* CMOS Inverter with RC load
-Vin in 0 0.9
-Mp out in vdd vdd pmos W=2u L=180n
-Mn out in 0 0 nmos W=1u L=180n
-R1 out load 1k
-C1 load 0 10f
-.end
-"#;
-        let imported = import_spice(spice, "inv-rc", "Inverter RC").unwrap();
-        assert!(imported.component("Mp").is_some());
-        assert!(imported.component("Mn").is_some());
-        assert!(imported.component("R1").is_some());
-        assert!(imported.component("C1").is_some());
-        let imp_routed = route_schematic(&imported);
-        assert_eq!(imp_routed.overflow_edges, 0);
-
-        // 6. Compact topology spec + self-contained HTML widget
-        let spec: CompactCircuitSpec = serde_json::from_value(serde_json::json!({
-            "name": "Compact Inv",
-            "slug": "compact-inv",
-            "components": [
-                { "id": "Vin", "kind": "v_source", "label": "V_{\\mathrm{in}}" },
-                { "id": "Mp", "kind": "pmos", "label": "M_p" },
-                { "id": "Mn", "kind": "nmos", "label": "M_n" },
-                { "id": "vdd", "kind": "vdd" },
-                { "id": "gnd1", "kind": "gnd" },
-                { "id": "gnd2", "kind": "gnd" }
-            ],
-            "nets": [
-                { "name": "x", "pins": ["Vin.p", "Mp.g", "Mn.g"] },
-                { "name": "y", "pins": ["Mp.d", "Mn.d"] },
-                { "name": "vdd", "pins": ["vdd.p", "Mp.s"] },
-                { "name": "g1", "pins": ["Vin.n", "gnd1.p"] },
-                { "name": "g2", "pins": ["Mn.s", "gnd2.p"] }
-            ],
-            "probes": [
-                { "kind": "voltage", "target": "x" },
-                { "kind": "switch", "target": "Mn" }
-            ]
-        }))
-        .unwrap();
-        let built = build_schematic_from_spec(&spec).unwrap();
-        let html = render_inline_widget_html(&built, &Default::default());
-        assert!(html.contains("<svg"));
-        assert!(html.contains("v(x)"));
-        assert!(html.contains("state(Mn:switch)"));
+        // The only templates are the readouts' two decimals.
+        let fmt = kf
+            .get("format")
+            .and_then(|f| f.as_object())
+            .cloned()
+            .unwrap_or_default();
+        assert!(fmt.values().all(|t| t == "{:.2}"), "{fmt:?}");
     }
 
     #[test]

@@ -1,4 +1,4 @@
-import { $, every, host, listen, onTeardown, viewRoots } from './host.js';
+import { $, host, listen, viewRoots } from './host.js';
 import { SVG_NS, apiPost, applyResponse, backend, saveWasmDraft, showToast, state } from './app.js';
 import { setPlacingSpec, setWireMode, svgPointFromEvent, updateProbeVisibility } from './canvas.js';
 import { clearSelection, mutate, selectComponent } from './sidebar.js';
@@ -78,25 +78,15 @@ export function renderIssuesAndNotes() {
       row.addEventListener('click', () => { setNoteLevel(n, 1); renderIssuesAndNotes(); });
       row.querySelector('.note-row-del').addEventListener('click', async (ev) => {
         ev.stopPropagation();
-        try { await apiPost('/api/annotations/delete', { id: n.id }); refreshNotes(); }
-        catch (e) { showToast(`Delete failed: ${e.message}`); }
+        await mutate({ op: 'delete_note', id: n.id });
       });
       box.appendChild(row);
     });
   }
 }
 
-export async function refreshNotes() {
-  if (backend.mode === 'wasm') return;
-  try {
-    const r = await fetch('/api/annotations');
-    if (!r.ok) return;
-    state.notes = (await r.json()).annotations || [];
-    if (state.schematic) state.schematic.annotations = state.notes;
-    const svg = $('svgHost')?.querySelector('svg');
-    if (svg) drawIssueAndNoteMarkers(svg);
-  } catch (_) {}
-}
+// Notes live in the schematic (`add_note`, `move_note`, `delete_note`): an agent reads them with
+// schem-gizmo's `get_notes`, and its notes come back with the schematic.
 
 export function setNoteMode(on) {
   state.noteMode = on;
@@ -260,43 +250,10 @@ export function setupLiveFeatures() {
     setNoteMode(false);
     const text = await askNote(`Annotation at (${gx},${gy})${target ? ' on ' + target : ''} (inline $TeX$ works)`);
     if (!text || !text.trim()) return;
-    try {
-      await apiPost('/api/annotations', { gx, gy, target, text: text.trim() });
-      showToast('Annotation saved; Claude reads it with get_annotations');
-      refreshNotes();
-    } catch (e) { showToast(`Annotation failed: ${e.message}`); }
+    await mutate({ op: 'add_note', gx, gy, target, text: text.trim() });
+    showToast('Note saved in the schematic: an agent reads it with get_notes');
   }, { capture: true });
 
-  // Live session: follow circuit + signal values + preview mode changes from MCP or other tabs.
-  every(async () => {
-    if (backend.mode === 'wasm') return;
-    try {
-      const r = await fetch('/api/live');
-      if (!r.ok) return;
-      const j = await r.json();
-      if (typeof j.live === 'boolean' && j.live !== state.live) {
-        state.live = j.live;
-        updateLiveUi();
-      }
-      if (j.version !== state.version) {
-        state.version = j.version;
-        const params = new URLSearchParams();
-        params.set('grid', state.showGrid ? '1' : '0');
-        const res = await fetch(`/api/workspace?${params.toString()}`);
-        const data = await res.json();
-        applyResponse(data);
-        refreshNotes();
-      } else if (typeof j.values_version === 'number' && j.values_version !== state.valuesVersion) {
-        state.valuesVersion = j.values_version;
-        state.values = (j.values && typeof j.values === 'object') ? { ...j.values } : {};
-        state.caption = j.caption || null;
-        if (typeof j.preview_mode === 'boolean') state.previewMode = j.preview_mode;
-        applyPreviewUi();
-        renderSignalPanel();
-        applySignalValues();
-      }
-    } catch (_) {}
-  }, 400);
 }
 
 // Value / probe key name of a net: module path + local name ("F", "FULL/HALF/Fb").
@@ -358,12 +315,61 @@ export function effectiveValues() {
   return { vals, groupVal };
 }
 
+// A floating (high-impedance) value: null or NaN.
+const FLOAT_COLOR = 'rgba(158,163,173,1.000)';
+const FLOAT_DASH = '5 4';
+const isFloating = (v) => v === null || (typeof v === 'number' && Number.isNaN(v));
+
+// The wire tint of a net without a probe, along the probes' colour ramp (svg_emit.rs), for `u`
+// as a fraction of the supply.
+const VOLTAGE_STOPS = [
+  [-0.25, [0.263, 0.220, 0.792]],
+  [0.0, [0.145, 0.388, 0.922]],
+  [0.5, [0.545, 0.361, 0.965]],
+  [1.0, [0.918, 0.345, 0.047]],
+  [1.25, [0.725, 0.071, 0.102]],
+];
+function voltageColorRgba(u) {
+  const s = VOLTAGE_STOPS;
+  let c = s[1][1];
+  if (u <= s[0][0]) c = s[0][1];
+  else if (u >= s[s.length - 1][0]) c = s[s.length - 1][1];
+  else {
+    const i = s.findIndex((x, j) => j < s.length - 1 && u >= x[0] && u <= s[j + 1][0]);
+    const t = (u - s[i][0]) / Math.max(1e-6, s[i + 1][0] - s[i][0]);
+    c = s[i][1].map((x, k) => x + (s[i + 1][1][k] - x) * t);
+  }
+  return `rgba(${Math.round(c[0] * 255)},${Math.round(c[1] * 255)},${Math.round(c[2] * 255)},1.000)`;
+}
+
+// Write a frame (`<id>.<attr>` → attribute text) into the canvas, and probe readouts into their
+// mirrors.
+function applyFrame(svg, attrs, mirrors) {
+  for (const [key, text] of Object.entries(attrs)) {
+    const dot = key.lastIndexOf('.');
+    if (dot <= 0 || key.startsWith('@')) continue;
+    const id = key.slice(0, dot);
+    const attr = key.slice(dot + 1);
+    const el = svg.querySelector('#' + CSS.escape(id));
+    if (!el) continue;
+    if (attr === 'text') {
+      el.textContent = text;
+      if (mirrors?.has(id)) mirrors.get(id).textContent = text;
+    } else el.setAttribute(attr, text);
+  }
+}
+
 export function applySignalValues() {
   const svg = $('svgHost')?.querySelector('svg');
   if (!svg) return;
   const kf = state.keyframes || { base: {}, keys: {} };
   const { vals } = effectiveValues();
-  applyKeyframesToSvg(svg, kf, vals, state.animPhase, state.probeValMirrors);
+  if (host.frame) {
+    // The frame as the gizmo's views draw it (gizmo-keyframes, through the package): the
+    // values (NaN is floating, sent as null). Current flow runs by itself (the drawing's
+    // `<animate>`); a value only sets its speed.
+    applyFrame(svg, JSON.parse(host.frame({ keyframes: kf, at: vals })), state.probeValMirrors);
+  }
   updateNoteLevels();
 
   // Tint the wires of every net that has a value (directly or through an alias) and give
@@ -385,10 +391,12 @@ export function applySignalValues() {
     const has = vKey in vals;
     const v = has ? vals[vKey] : undefined;
     const floating = has && isFloating(v);
-    const col = !has ? null : (floating ? FLOAT_COLOR : voltageColorRgba(v));
+    // The ramp spans 0 to the supply, as the probes' keyframes do.
+    const u = has && !floating ? v / (state.schematic?.options?.supply_v || 1) : v;
+    const col = !has ? null : (floating ? FLOAT_COLOR : voltageColorRgba(u));
     const wires = [...netEl.querySelectorAll('.schem-wire')];
     if (col && !probedNets.has(net.id) && wires.length) {
-      const op = floating ? 0.15 : glowOpacity(v);
+      const op = floating ? 0.15 : glowOpacity(u);
       for (const w of wires) {
         const g = w.cloneNode(false);
         g.removeAttribute('id');
@@ -565,7 +573,6 @@ export function setNoteLevel(n, v) {
   state.values = { ...(state.values || {}), [k]: v };
   updateNoteLevels();
   renderSignalPanel();
-  pushValuesToServer({ values: { [k]: v } }, true);
 }
 
 export function renderNoteOverlay() {
@@ -586,9 +593,7 @@ export function renderNoteOverlay() {
     snap: ([x, y]) => { const [gx, gy] = svgToGrid(x, y); return gridToSvg(gx, gy); },
     onMove: async (id, [x, y]) => {
       const [gx, gy] = svgToGrid(x, y);
-      if (backend.mode === 'wasm') return;
-      try { await apiPost('/api/annotations/move', { id: Number(id), gx, gy }); } catch (e) { showToast(`Move failed: ${e.message}`); }
-      refreshNotes();
+      await mutate({ op: 'move_note', id: Number(id), gx, gy });
     },
   });
   updateNoteLevels();
@@ -607,32 +612,12 @@ export function updateNoteLevels() {
   layer.apply(attrs);
 }
 
-export let pushTimer = null;
-export async function pushValuesToServer(patch, immediate = false) {
-  if (backend.mode === 'wasm') return;
-  const send = async () => {
-    try {
-      const res = await apiPost('/api/values', patch);
-      if (typeof res.values_version === 'number') state.valuesVersion = res.values_version;
-      if (res.values && typeof res.values === 'object') state.values = { ...res.values };
-      if ('caption' in res) state.caption = res.caption || null;
-      if (typeof res.preview_mode === 'boolean') state.previewMode = res.preview_mode;
-    } catch (_) {}
-  };
-  if (immediate) {
-    clearTimeout(pushTimer);
-    await send();
-  } else {
-    clearTimeout(pushTimer);
-    pushTimer = setTimeout(send, 80);
-  }
-}
 
 export function renderSignalPanel() {
   const panel = $('signalPanel');
   if (!panel) return;
-  const kfKeys = Object.keys(state.keyframes?.keys || {}).filter((k) => !k.endsWith(':phase'));
-  const activeExtra = Object.keys(state.values || {}).filter((k) => !kfKeys.includes(k) && !k.endsWith(':phase'));
+  const kfKeys = Object.keys(state.keyframes?.keys || {});
+  const activeExtra = Object.keys(state.values || {}).filter((k) => !kfKeys.includes(k));
   const netKeys = netAliasGroups()
     .map((g) => `v(${netKeyName(g[0])})`)
     .filter((k) => k !== 'v(vdd)' && k !== 'v(gnd)' && k !== 'v(0)');
@@ -669,7 +654,6 @@ export function renderSignalPanel() {
     state.values = {};
     applySignalValues();
     renderSignalPanel();
-    await pushValuesToServer({ reset_values: true }, true);
   });
   hdr.appendChild(rstBtn);
   panel.appendChild(hdr);
@@ -739,19 +723,16 @@ export function renderSignalPanel() {
       inp.value = String(next === null ? 0.5 : next);
       syncItemUi(next);
       applySignalValues();
-      pushValuesToServer({ values: { [k]: next } }, true);
     });
     inp.addEventListener('input', () => {
       const next = parseFloat(inp.value);
       state.values[k] = next;
       syncItemUi(next);
       applySignalValues();
-      pushValuesToServer({ values: { [k]: next } }, false);
     });
     inp.addEventListener('change', () => {
       const next = parseFloat(inp.value);
       state.values[k] = next;
-      pushValuesToServer({ values: { [k]: next } }, true);
     });
 
     item.append(name, tgl, inp, readout);
@@ -792,27 +773,8 @@ export function setPreviewMode(on, syncServer = true) {
   applyPreviewUi();
   renderSignalPanel();
   applySignalValues();
-  if (syncServer) {
-    pushValuesToServer({ preview_mode: state.previewMode }, true);
-  }
 }
 
-let lastPhaseT = 0;
-let phaseFrame = 0;
-// Runs while the canvas is on the page; `resumePhaseLoop` starts it again when it is mounted.
-export function tickSignalPhase(now) {
-  phaseFrame = 0;
-  if (!$('stageViewport')?.isConnected) return;
-  const dt = Math.min(0.05, (now - lastPhaseT) / 1000);
-  lastPhaseT = now;
-  if (advanceCurrentPhase(state.keyframes, state.values, state.animPhase, dt)) applySignalValues();
-  phaseFrame = requestAnimationFrame(tickSignalPhase);
-}
-export function resumePhaseLoop() {
-  if (phaseFrame) return;
-  lastPhaseT = performance.now();
-  phaseFrame = requestAnimationFrame(tickSignalPhase);
-}
 // In-page note dialog (window.prompt is blocked in embedded browsers).
 export let noteResolve = null;
 export function closeNoteModal(value) {
@@ -829,22 +791,12 @@ export function askNote(title) {
   setTimeout(() => $('noteText').focus(), 0);
   return new Promise((resolve) => { noteResolve = resolve; });
 }
-export function updateLiveUi() {
-  $('btnNote').classList.toggle('hidden', !state.live);
-  $('liveBadge').classList.toggle('hidden', !state.live);
-}
+export function updateLiveUi() {}
 
 
 // Binds this file's controls; called once per session, after the views exist.
 export function bindLive() {
   $('btnPreviewMode').addEventListener('click', () => setPreviewMode(!state.previewMode, true));
-
-  // Continuous animation loop for signed current `:phase` keys
-  resumePhaseLoop();
-  onTeardown(() => {
-    cancelAnimationFrame(phaseFrame);
-    phaseFrame = 0;
-  });
 
   $('btnNoteSave').addEventListener('click', () => closeNoteModal($('noteText').value));
   $('btnNoteCancel').addEventListener('click', () => closeNoteModal(null));

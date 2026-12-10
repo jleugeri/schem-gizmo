@@ -1,7 +1,7 @@
 import { $, host } from './host.js';
 import { mountSvg, updateModeUi } from './canvas.js';
 import { mutate, renderSidebar } from './sidebar.js';
-import { applyPreviewUi, applySignalValues, pushValuesToServer, renderSignalPanel, updateLiveUi } from './live.js';
+import { applyPreviewUi, applySignalValues, renderSignalPanel, updateLiveUi } from './live.js';
 
 const initialState = () => ({
   files: [],
@@ -35,7 +35,6 @@ const initialState = () => ({
   noteMode: false,
   keyframes: { base: {}, keys: {} },
   values: {},
-  animPhase: {},
   valuesVersion: 0,
   previewMode: false,
   initialUrlPreview: ['1', 'true'].includes(new URLSearchParams(window.location.search).get('preview')),
@@ -67,7 +66,6 @@ export const backend = {
   session: null,
 };
 
-export const DRAFT_STORAGE_KEY = 'schem-wasm-draft-v1';
 
 export function downloadTextFile(filename, text, mime = 'text/plain;charset=utf-8') {
   const url = URL.createObjectURL(new Blob([text], { type: mime }));
@@ -80,44 +78,9 @@ export function downloadTextFile(filename, text, mime = 'text/plain;charset=utf-
 
 export function saveWasmDraft(schem) {
   if (backend.mode !== 'wasm' || !schem) return;
-  if (host.onChange) return host.onChange(schem);
-  try {
-    localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(schem));
-  } catch (_) {}
+  host.onChange?.(schem);
 }
 
-export async function initBackend() {
-  const params = new URLSearchParams(window.location.search);
-  const forceWasm =
-    params.get('mode') === 'wasm' ||
-    window.location.hostname.endsWith('github.io');
-
-  if (!forceWasm) {
-    try {
-      const res = await fetch('/api/symbols');
-      if (res.ok) {
-        const ct = res.headers.get('content-type') || '';
-        if (ct.includes('json')) {
-          backend.mode = 'server';
-          return;
-        }
-      }
-    } catch (_) {}
-  }
-
-  const moduleUrl = new URL('./pkg/schem_wasm.js', window.location.href).href;
-  const mod = await import(moduleUrl);
-  await mod.default();
-  backend.session = new mod.SchemSession();
-  backend.mode = 'wasm';
-
-  try {
-    const saved = localStorage.getItem(DRAFT_STORAGE_KEY);
-    if (saved) {
-      backend.session.load_schematic_json(saved, state.showGrid);
-    }
-  } catch (_) {}
-}
 
 export async function apiPost(path, payload) {
   if (backend.mode === 'wasm' && backend.session) {
@@ -175,20 +138,10 @@ export async function apiPost(path, payload) {
         return { saved: [`${slug}.schematic.json`, ...(payload?.export_assets ? ['view.svg', 'keyframes.json'] : [])] };
       }
       default:
-        throw new Error(`Unsupported WASM endpoint: ${path}`);
+        throw new Error(`Unsupported operation: ${path}`);
     }
   }
-
-  const res = await fetch(path, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  if (!res.ok) {
-    const j = await res.json().catch(() => ({}));
-    throw new Error(j.error || `HTTP ${res.status}`);
-  }
-  return res.json();
+  throw new Error('schem has no session');
 }
 
 export function renderAllKatex(rootEl) {
@@ -212,19 +165,9 @@ export function renderAllKatex(rootEl) {
 
 export async function loadWorkspace(file = null) {
   let data;
-  if (backend.mode === 'wasm' && backend.session) {
-    data = JSON.parse(backend.session.current_payload(state.showGrid));
-    state.files = [];
-    state.activeFile = `${data.schematic?.slug || 'schematic'}.schematic.json`;
-  } else {
-    const params = new URLSearchParams();
-    if (file) params.set('file', file);
-    params.set('grid', state.showGrid ? '1' : '0');
-    const res = await fetch(`/api/workspace?${params.toString()}`);
-    data = await res.json();
-    state.files = data.files || [];
-    state.activeFile = data.active_file || null;
-  }
+  data = JSON.parse(backend.session.current_payload(state.showGrid));
+  state.files = [];
+  state.activeFile = `${data.schematic?.slug || 'schematic'}.schematic.json`;
 
   renderFileMenuList();
   state.cam.initialized = false;
@@ -284,7 +227,6 @@ export function applyResponse(data) {
     if (state.initialUrlPreview && !data.preview_mode) {
       state.previewMode = true;
       state.initialUrlPreview = false;
-      pushValuesToServer({ preview_mode: true }, true);
     } else {
       state.previewMode = data.preview_mode;
       state.initialUrlPreview = false;

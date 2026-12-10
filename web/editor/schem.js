@@ -8,10 +8,10 @@
 //   s.close();
 
 import { $, addRoot, host, teardown } from './host.js';
-import { applyResponse, backend, initBackend, loadWorkspace, resetState, state } from './app.js';
+import { applyResponse, backend, loadWorkspace, resetState, state } from './app.js';
 import { applyCamera, fitCameraToSchematic, setupInfiniteViewport } from './canvas.js';
 import { bindSidebar, clearSelection } from './sidebar.js';
-import { bindLive, resumePhaseLoop, setupLiveFeatures } from './live.js';
+import { bindLive, setupLiveFeatures } from './live.js';
 import * as V from './views.js';
 
 export const types = ['schem/schematic@1'];
@@ -49,7 +49,6 @@ const assets = () =>
     // Without KaTeX (schem's MCP server does not serve it), labels fall back to plain text.
     asset('../katex/katex.min.css').catch(() => {}),
     asset('../katex/katex.min.js').catch(() => {}),
-    asset('../keyframe-runtime.js'),
     asset('../annotation-layer.js'),
   ]);
 
@@ -87,7 +86,6 @@ function start({ inStudio }) {
       if (!root) throw new Error(`schem has no view \`${id}\``);
       el.append(root);
       if (id === 'canvas') {
-        resumePhaseLoop();
         requestAnimationFrame(() => {
           if (!root.isConnected) return;
           if (fitted) applyCamera();
@@ -112,9 +110,11 @@ function start({ inStudio }) {
 // An editing session in a host's page (Gizmo Studio). `wasm` is a started module with
 // `SchemSession` (Studio's own, built with schem-gizmo's `editor` feature); `onChange` gets the
 // schematic after every edit.
-export async function open({ value, onChange, wasm, inStudio = true }) {
+export async function open({ value, onChange, wasm, draw, inStudio = true }) {
   current?.close();
   await assets();
+  // Frames come from the package's drawing `frame` (gizmo-keyframes), as its views draw them.
+  host.frame = draw ? (v) => draw('frame', v) : null;
   resetState();
   backend.mode = 'wasm';
   backend.session = new wasm.SchemSession();
@@ -139,20 +139,6 @@ export async function open({ value, onChange, wasm, inStudio = true }) {
     clearSelection();
     applyResponse(data);
   };
-  await loadWorkspace(null);
-  return session;
-}
-
-// The standalone editor: schem's MCP server's (`/api/…`) when it is there, else WASM with a
-// local draft. Mounts each view in the page's `[data-slot=<view>]` element.
-export async function boot(page) {
-  await assets();
-  await initBackend();
-  const session = (current = start({ inStudio: false }));
-  for (const v of views) {
-    const slot = page.querySelector(`[data-slot="${v.id}"]`);
-    if (slot) session.mount(v.id, slot);
-  }
   await loadWorkspace(null);
   return session;
 }

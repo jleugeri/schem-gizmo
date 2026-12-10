@@ -54,4 +54,5 @@ export function teardown() {
 
 // Set by the host: `onChange(schematic)` gets every edit (Studio); without it, edits are kept as
 // a local draft (the standalone page).
-export const host = { onChange: null, inStudio: false };
+// `frame(value)` is the package's drawing `frame` (Studio): key values to attribute text.
+export const host = { onChange: null, inStudio: false, frame: null };

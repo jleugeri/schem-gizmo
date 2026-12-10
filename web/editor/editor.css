@@ -1,5 +1,5 @@
 /* schem's editor. Everything is scoped to its views (`.schem-ed`, editor/schem.js), so the editor
-   can share a page with its host; the standalone page's own layout is in schem-editor.html. */
+   can share a page with its host (Gizmo Studio). */
 
 .schem-ed {
   --bg: #f8fafc;

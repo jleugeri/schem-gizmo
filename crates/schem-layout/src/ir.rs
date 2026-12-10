@@ -470,6 +470,11 @@ pub struct Probe {
     /// Pinned `[dx, dy]` offset in SVG pixels relative to the probe's anchor point.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label_offset: Option<[f32; 2]>,
+    /// The values its drawing spans, in volts or amperes: `[low, high]` for a voltage (default
+    /// `[0, options.supply_v]`), `[most negative, most positive]` for a current (default
+    /// `[-1, 1]`). Its key (`v(net)`, `i(comp:pin)`) takes these values, as a simulation gives them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub range: Option<[f32; 2]>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -500,6 +505,9 @@ pub struct RenderOptions {
     /// Weights of the auto-placer's cost function.
     #[serde(default)]
     pub place_weights: PlaceWeights,
+    /// The supply voltage (V): a voltage probe's drawing spans 0 to this unless it has a `range`.
+    #[serde(default = "default_supply_v")]
+    pub supply_v: f32,
 }
 
 /// Terms of the auto-placer's cost (simulated annealing minimises their weighted sum).
@@ -594,6 +602,9 @@ impl Default for CutWeights {
 fn default_true() -> bool {
     true
 }
+fn default_supply_v() -> f32 {
+    1.0
+}
 fn default_cell_px() -> f32 {
     30.0
 }
@@ -619,6 +630,7 @@ impl Default for RenderOptions {
             port_dir_symbols: true,
             cut_weights: CutWeights::default(),
             place_weights: PlaceWeights::default(),
+            supply_v: default_supply_v(),
         }
     }
 }

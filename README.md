@@ -1,6 +1,6 @@
 # cmos-gizmos (`schem`)
 
-Rust schematic layout engine, CLI, infinite-canvas browser editor, and MCP server for CMOS/analog/digital schematics. Exports CircuiTikZ-styled gizmo views (`view.svg` + SPICE-keyed `keyframes.json`, for [`gizmos`](../gizmos)) as well as standard SPICE `.sp` netlists.
+Rust schematic layout engine, CLI and infinite-canvas browser editor for CMOS/analog/digital schematics; the editor and agents' tools come to Gizmo Studio through `schem-gizmo`. Exports CircuiTikZ-styled gizmo views (`view.svg` + SPICE-keyed `keyframes.json`, for [`gizmos`](../gizmos)) as well as standard SPICE `.sp` netlists.
 
 ## Repository Layout
 
@@ -8,10 +8,9 @@ Rust schematic layout engine, CLI, infinite-canvas browser editor, and MCP serve
 | :--- | :--- |
 | `crates/schem-layout` | Core IR (`Schematic`, `Component`, `BlockPin`), occupancy grid, simulated-annealing auto-placer, orthogonal router, SPICE/xschem import & SPICE export, SVG + keyframes emitter, and `MutationOp` / `SessionHistory` API. |
 | `crates/schem-wasm` | Browser WASM wrapper (`SchemSession`) over `schem-layout` for serverless editing and static hosting. |
-| `crates/schem-cli` | `schem` binary: CLI subcommands, localhost HTTP editor server (`schem editor`), and stdio JSON-RPC 2.0 MCP server (`schem mcp`). |
-| `web/` | The browser editor: a module (`web/editor/schem.js`) whose views (the canvas, and the sidebar's selection, probes, nets and components) a host mounts, so Gizmo Studio shows them in its own page; `schem-editor.html` mounts them all. Shared `keyframe-runtime.js` and bundled KaTeX assets (`web/katex/`). |
-| `crates/schem-gizmo` | schem for gizmo packages (gizmos' `docs/packages.md`): the type `schem/schematic@1`, the component `SchemDrawing` (a schematic that draws a gizmo's keyed SVG view, adaptor `schem/keyed-svg@1`) and, with feature `editor`, this repository's web editor (`web/`) embedded for Studio, with `SchemSession` compiled into Studio's module. gizmo-studio includes it (by git), so Studio is where it is used online: any of its gizmos can take its drawing from a schematic. |
-| `scripts/` | `build-web.sh` (builds and `wasm-opt`-optimizes `schem-wasm` into `web/pkg/`) |
+| `crates/schem-cli` | `schem` binary: CLI subcommands on schematic files (build, edit, check, render, bench, …). |
+| `web/` | The browser editor: a module (`web/editor/schem.js`) whose views (the canvas, and the sidebar's selection, probes, nets and components) a host mounts, so Gizmo Studio shows them in its own page; it gets its frames (key values on the drawing) from gizmo-keyframes through the package. Bundled KaTeX assets (`web/katex/`). |
+| `crates/schem-gizmo` | schem for gizmo packages (gizmos' `docs/packages.md`): the type `schem/schematic@1`, the component `SchemDrawing` (a schematic that draws a gizmo's keyed SVG view, adaptor `schem/keyed-svg@1`) and, with feature `editor`, this repository's web editor (`web/`) embedded for Studio, with `SchemSession` compiled into Studio's module, and with feature `tools` (native) the circuit tools for agents (`gizmo mcp`, below). gizmo-studio includes it (by git), so Studio is where it is used online: any of its gizmos can take its drawing from a schematic. |
 | `symbols/` | CircuiTikZ vector symbol library (`circuitikz_common.svg`). |
 | `circuits/` | Saved `.schematic.json` project files and example `.sch` input. |
 | `assets/` | Exported gizmo view folders: `assets/<slug>/view.svg` + `keyframes.json`. |
@@ -22,39 +21,17 @@ Rust schematic layout engine, CLI, infinite-canvas browser editor, and MCP serve
 cargo install --path crates/schem-cli
 ```
 
-## Interactive Editor
+## The editor, in Gizmo Studio
 
-```bash
-schem editor [workspace-dir] [--port 4176]
-```
+The editor runs in [Gizmo Studio](https://leugering.science/gizmo-studio/studio.html), entirely in WebAssembly: the schematic is an instance's `/schematics/<slot>` block (any gizmo can take its drawing from one: "Generate from → Schematic"), the canvas is a tab next to **Preview**, and the selection, probes, nets and components are boxes in Studio's sidebar; every edit regenerates the drawing. Locally, `gizmo studio <project>` (gizmo-studio's `gizmo`) works on a project's instance folders.
 
-Open `http://127.0.0.1:4176/` in a browser:
-
-- **Files (`File ▾`)**: Create a blank schematic, open/save `.schematic.json` project files (layout, netlist, and probes) + export a gizmo view folder (tight-bounding-box `view.svg` + `keyframes.json`), import `.sp`/`.cir`/`.sch`, or export a SPICE `.sp` netlist.
+- **Files (`File ▾`)**: a blank schematic, open/save `.schematic.json`, import `.sp`/`.cir`/`.sch`, export a SPICE `.sp` netlist.
 - **Infinite Canvas**: Pan by dragging empty background (or wheel / Space+drag), zoom with `Ctrl/Cmd+wheel` or the floating bottom-right zoom controls.
 - **Place & Edit (`+ Add ▾`)**: Place transistors, passives, sources, logic gates, ports, supplies, or configurable `Module` boxes (pins per side); hover a part and click its padlock to lock it against Auto-Place; drag ghosts snap to unoccupied grid cells; edit `W`/`L`/`value`/`model` parameters and custom block pins in the sidebar.
 - **Wiring & Auto-Connect**: Click any unselected pin to enter Wire Mode (`W`) with orthogonal/hopping preview (`Crossings: Hop`), or overlap two pins when placing/moving to auto-connect them. Press `Esc` to cancel any active menu, drag, placement, wire, or selection.
+- **Notes (`N`)**: click a spot to pin a note; it is stored in the schematic, where an agent reads it (`get_notes`) and answers (`resolve_note`).
 
-### Standalone Browser Mode (WASM) & Gizmo Studio Handoff
-
-The same editor frontend also runs 100% client-side in WebAssembly (with no `schem` server process). Online, it is part of [Gizmo Studio](https://leugering.science/gizmo-studio/studio.html) (the editor of `schem/schematic@1` blocks, e.g. in the **Circuit state machine** package); it is not hosted on its own. Locally:
-
-```bash
-./scripts/build-web.sh
-uv run python -m http.server 8001 --directory web
-```
-
-Open `http://127.0.0.1:8001/schem-editor.html?mode=wasm` (the `?mode=wasm` flag skips the `/api/symbols` probe):
-
-| Feature | Local (`schem editor` / `schem mcp`) | Standalone WASM (`?mode=wasm`) |
-| :--- | :--- | :--- |
-| Placement, routing, auto-place, undo/redo, Pure Preview | Yes | Yes (in-memory `SchemSession`) |
-| Open / Save | Reads & writes repo files on disk | `File ▾ → Open Local Schematic (.json)…` / browser downloads + `localStorage` draft |
-| MCP live sync & annotations (`schem mcp`) | Yes | Not available (browser-only) |
-
-To animate or publish your schematic (sliders via `keyframe-inspector`, protocol state machines via `fsm`, or SPICE waveform playback via `trace-player`), click **Open in Studio →** in the topbar. It opens [Gizmo Studio](https://leugering.science/gizmo-studio/studio.html) with the schematic as a new `keyframe-inspector` instance whose drawing Studio generates from it (adaptor `schem/keyed-svg@1`), so the circuit stays editable there in this editor (pass `?studio=http://127.0.0.1:4174/studio.html` to target a local Studio). For a plain static diagram, use `File ▾ → Save Schematic & Export SVG` or `schem render`.
-
-In Studio, the schematic is the instance's `/schematics/schema` block, edited by this editor inside Studio's page: the canvas is a tab next to **Preview**, and the selection, probes, nets and components are boxes in Studio's sidebar; every edit regenerates the drawing. In a gizmo repository, `gizmo generate` does the same from `instance.json`.
+Probed quantities are keys in volts and amperes (`v(x)`, `i(Mp:d)`): a voltage probe's drawing spans 0 to the supply (the probe list's **Supply**) or its own **Range**, a current probe its **Range**; the keyframes' `quantities` table gives each key's unit, range and label, which Studio's state-machine editor shows. A voltage of `null` or `"Z"` is a floating net (grey dashed wires, readout "Z"). In a gizmo repository, `gizmo generate` does the same from `instance.json`.
 
 ## CLI Reference
 
@@ -70,41 +47,29 @@ schem build <spec.json> [-o out.schematic.json]   # compact spec (as for build_c
 schem edit <in.schematic.json> '<op or [ops]>' [-o out]  # apply edit ops, e.g. {"op":"expand_module","id":"U1"}
 schem render <in.schematic.json> [-o <view-dir>] [--hops] [--grid]   # -o writes view.svg + keyframes.json
 schem export-spice <in.schematic.json> [-o out.sp]
-schem render-widget <spec-or-schematic.json> [-o out.html]
 schem symbols
-schem editor [workspace-dir] [--port 4176]
-schem mcp [workspace-dir]
 ```
 
-## MCP Server
+## Agents
 
-```bash
-schem mcp [workspace-dir]
-```
-
-Stdio JSON-RPC 2.0 server. One schematic session per server; results are compact JSON summaries (counts, grid bbox, placement lines, layout issues, keys, history), never the full SVG.
+`gizmo mcp <project>` (gizmo-studio's `gizmo`) is the MCP server: it works on a project's gizmo instances, and `open_studio` shows them live in Studio. schem-gizmo brings its circuit tools there (feature `tools`, `crates/schem-gizmo/src/tools/`), on any schematic block of an instance (`instance`, and `at` when it has several). Changes are one undo step each, saved to the instance (`undo`/`redo` are `gizmo mcp`'s); summaries are compact (counts, grid bbox, placement lines, layout issues, keys).
 
 | Tool | Purpose |
 | --- | --- |
-| `list_symbols` | Symbol kinds, pins, footprints (incl. `module`). |
-| `build_circuit` | Start a session from a compact spec. Components without `gx`/`gy` are auto-placed around the placed (held) ones; inputs go left, outputs right, VDD/GND get local symbols. `module` components take `pins: {left, right, top, bottom}`; any component may set `locked: true`. |
-| `import_circuit` | Start a session from xschem `.sch`, SPICE `.sp` or a saved `.schematic.json` (`format: json`). |
-| `edit_circuit` | Apply an `actions` array (`move`, `add_comp`, `set_locked`, `set_module_pins`, `set_net_draw`, `set_cut_weights`, `optimize_cuts`, `set_port_dir`, `set_label_side`, …) as one undo step. |
+| `list_symbols` | Symbol kinds, pins, footprints (incl. `module`), and the edit operations. |
+| `build_circuit` | The schematic from a compact spec. Components without `gx`/`gy` are auto-placed around the placed (held) ones; inputs go left, outputs right, VDD/GND get local symbols. `module` components take `pins: {left, right, top, bottom}`; any component may set `locked: true`. |
+| `import_circuit` | The schematic from xschem `.sch`, SPICE `.sp` or a saved `.schematic.json` (`format: json`). |
+| `edit_circuit` | Apply an `actions` array (`move`, `add_comp`, `set_locked`, `set_module_pins`, `set_net_draw`, `set_cut_weights`, `optimize_cuts`, `set_port_dir`, `set_label_side`, `set_supply`, …) as one undo step. |
 | `autoplace_circuit` | Re-place everything not locked (optional `hold` list). |
-| `undo` / `redo` | Session history. |
 | `get_circuit` | Full schematic JSON (`include_routing` for wires). |
 | `check_layout` | Lint: unwired pins, overlapping parts, supply/port symbols on top of each other or on foreign pins, wires of different nets touching on one line, clipped/overlapping labels, labels on wires, near-parallel wires of different nets, wires running through a symbol body, pins entered from behind, crossings. |
 | `get_routes` | Per-net wire polylines in grid coordinates with length, bends and crossings, worst first (`nets`, `limit`). |
 | `inspect_point` | What is at grid point(s): bodies, pins (with nets), wires, labels. |
 | `get_labels` | Every placed label with centre and half-size in grid units and its px offset. |
-| `open_editor` | Host the browser editor on this MCP session (default port 4177): both sides share one circuit, signal values, preview mode, and undo history live. Pass `preview: true` for Pure Preview mode. |
-| `get_values` / `set_values` | Read or update live signal levels (`v(net)`, `state(...)`, `i(...)`), `preview`, and walkthrough `caption` in the open editor without sending SVG/HTML payloads. |
-| `get_annotations` / `resolve_annotation` | Review notes the user dropped with the editor's Annotate tool (N), and replying to them. |
-| `add_annotation` / `clear_annotations` | Pin notes / labels to the circuit (inline `$...$` TeX). Exported as overlay data in the gizmo keyframes, keyed `ann(<id>)` and `ann(<id>):active`, so steps can show and open them (gizmos `docs/annotations.md`). |
-| `render_png` | PNG returned as an image (and written to `path`, default `renders/<slug>.png`); `values` bake key values (e.g. `{"v(F)":1}`) into the picture. |
-| `render_svg` | Same, as SVG file (`inline: true` to return the text). |
-| `export_gizmo` | Write a gizmo view folder, `view.svg` + `keyframes.json` (default `assets/<slug>/`; `dir` names the folder, e.g. a gizmo project's `instances/<slug>/views/<slot>`). |
-| `export_spice` | Write the SPICE netlist (optional `path`). |
+| `render_schematic` | The schematic as a PNG; `values` (e.g. `{"v(F)": 1.8}`, `null` or `"Z"` for floating) show key values, `grid` the grid. |
+| `export_spice` | The SPICE netlist. |
+| `get_notes` / `resolve_note` | The notes pinned to the drawing (the user's, from the editor's Notes tool), and answering them. |
+| `add_note` / `clear_notes` | Pin notes / labels to the circuit (inline `$...$` TeX). Exported as overlay data in the gizmo keyframes, keyed `ann(<id>)` and `ann(<id>):active`, so steps can show and open them (gizmos `docs/annotations.md`). |
 
 Ports take `dir`: `input` draws a pentagon whose tip sits on the pin and points into the circuit, `output` a diamond, `none` (default) the plain circle; `set_port_dir` changes it and `port_symbols: false` / `set_port_symbols` turns the shapes off. Ports with a `port_side` sit on that edge of the drawing (free ports get one on auto-place: inputs left, outputs right).
 
@@ -118,11 +83,11 @@ The wire router lives in `crates/schem-layout/src/routing/`: `WireRouter` is the
 
 Nets can be `label_only` (with an optional TeX `label`): no wires, each pin gets a short stub with the net label; free ports on such a net are wired straight to their nearest pin, edge ports are not (their symbol and name at the edge stand in, like a split net). Use it for clocks and enables shared by many parts. Labels are TeX everywhere: KaTeX in the editor, and a built-in converter (sub/superscripts, `\mathrm`, `\overline`, Greek) for SVG/PNG and the viewer widgets.
 
-Summaries list pin positions per part (`Ma nmos @(12,6) | g(12,7) d(13,6) s(13,8)`) and a `server` block with version, build time and `stale: true` when the installed binary is newer than the running process (reconnect then). Grid renders carry gx/gy axis numbers.
+Summaries list pin positions per part (`Ma nmos @(12,6) | g(12,7) d(13,6) s(13,8)`). Grid renders carry gx/gy axis numbers.
 
 The editor shows layout issues as circles on the schematic plus a list, the grid coordinate and pin/net under the cursor in the footer, and a "Labels only" toggle in the net inspector.
 
-Values set via `values` persist in the session until `reset_values`; they only affect previews, the exported gizmo stays state-free (the driver page sets keys at runtime).
+Values given to `render_schematic` only affect that picture; the drawing stays state-free (the gizmo's engine sets keys at runtime).
 
 ## Development
 
